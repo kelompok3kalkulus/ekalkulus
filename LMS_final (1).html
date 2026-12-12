@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>E-Kalkulus | LMS Asinkron Materi Turunan</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  canvas{width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:16px;display:block}
+  .prose-lms p{margin:.5rem 0;line-height:1.7}
+  .prose-lms h4{font-weight:800;margin-top:1rem;color:#1e3a8a}
+  .prose-lms ul{list-style:disc;margin-left:1.25rem}
+  .prose-lms .box{background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:.75rem 1rem;margin:.75rem 0}
+  .prose-lms .ex{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:.75rem 1rem;margin:.75rem 0}
+  .prose-lms .warn{background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:.75rem 1rem;margin:.75rem 0}
+  .pulse-ring{animation:pr 1.6s infinite}
+  @keyframes pr{0%{box-shadow:0 0 0 0 rgba(37,99,235,.5)}70%{box-shadow:0 0 0 10px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+<div id="app"></div>
+<div id="modal"></div>
+<div id="toast" class="fixed top-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+<script>
+/* =====================================================================
+   BAGIAN 1 — KONFIGURASI (EDIT DI SINI)
+   ===================================================================== */
+const CONFIG = {
+  appName: 'E-Kalkulus',
+  subtitle: 'LMS Asinkron • Aplikasi Turunan Fungsi',
+  instansi: 'Pendidikan Matematika',
+  kodeSiswa: 'MATEMATIKA12',      // kode akses siswa (dibagikan ke siswa)
+  // Kode guru TIDAK ditulis polos di sini, hanya hash SHA-256-nya, jadi tidak bisa dibaca siswa dari kode sumber.
+  // (Kode guru bawaan diberitahukan terpisah oleh pembuat file ini, huruf besar/kecil bebas.)
+  // Ganti kode: buka halaman ini, tekan F12 > Console, ketik  hashKode('KODE-BARU-KAMU')  lalu tempel hasilnya di bawah.
+  kodeGuruHash: '82183bb27dc56c7221d7d11fc168d84ec099505e26ba4cb1f72b1890369b342d',
+  // Database bersama (Firebase Realtime Database) agar data tampil di semua akun/perangkat.
+  // Isi dengan URL database kamu, contoh: 'https://nama-proyek-default-rtdb.asia-southeast1.firebasedatabase.app'
+  // Jika dikosongkan, LMS berjalan dalam MODE LOKAL (data hanya ada di browser masing-masing).
+  firebaseUrl: 'https://e-kalkulus-c575e-default-rtdb.asia-southeast1.firebasedatabase.app/',
+  // ===== LOGIN AKUN GOOGLE (Firebase Authentication) =====
+  // Isi apiKey agar login memakai akun Google. Dikosongkan = kembali ke login kode akses lama.
+  // apiKey: Firebase Console > Project settings (ikon roda gigi) > General > Your apps > Web app > apiKey
+  firebase: { apiKey: '', authDomain: 'e-kalkulus-c575e.firebaseapp.com', projectId: 'e-kalkulus-c575e' },
+  // Email Google milik guru (huruf kecil). Akun yang emailnya ada di daftar ini masuk sebagai GURU, selain itu SISWA.
+  guruEmails: [],            // contoh: ['namaguru@gmail.com']
+  // (Opsional) batasi siswa ke domain tertentu, misal 'belajar.id' atau 'mhs.unesa.ac.id'. Kosong = semua akun Google boleh.
+  allowedDomain: '',
+  kkm: 70,                        // batas ketuntasan (skor minimal tanpa treatment)
+  menit: { diag: 10, pre: 10, form: 15, post: 20 },
+  // Revisi dosen: cek Kurikulum Merdeka dulu. Set false jika materi TIDAK masuk CP/kurikulum.
+  ENRICH: { rantai: true, implisit: true }
+};
+
+/* =====================================================================
+   BAGIAN 2 — ISI MATERI (EDIT DI SINI)
+   Rumus: tulis dengan $...$ (KaTeX). Gunakan \\ untuk backslash di string biasa,
+   atau biarkan apa adanya karena memakai String.raw (M`...`).
+   ===================================================================== */
+const M = String.raw;
+
+// ---- Apersepsi / materi prasyarat (dipakai sebagai treatment hasil tes diagnostik)
+const PREREQ = {
+  aljabar: { judul:'Aljabar & Eksponen', ikon:'🧮',
+    tanya:'Masih ingatkah kamu cara menyederhanakan $x^3\\cdot x^2$ dan menjabarkan $(x+3)^2$?',
+    ulas: M`<p>Sifat eksponen: $a^m\cdot a^n=a^{m+n}$, $\dfrac{a^m}{a^n}=a^{m-n}$, $(a^m)^n=a^{mn}$.</p>
+      <p>Bentuk kuadrat: $(a+b)^2=a^2+2ab+b^2$.</p>
+      <div class="ex">Contoh: $x^3\cdot x^2=x^5$ dan $(x+3)^2=x^2+6x+9$.</div>`,
+    cek:{q:'Hasil dari $x^4\\cdot x^3$ adalah ...', opts:['$x^7$','$x^{12}$','$2x^7$','$x^{1}$'], ans:0, why:'Eksponen dijumlahkan: $4+3=7$.'} },
+  fungsi: { judul:'Fungsi & Nilai Fungsi', ikon:'📈',
+    tanya:'Masih ingatkah kamu cara mencari $f(3)$ jika $f(x)=2x^2-3x$?',
+    ulas: M`<p>Nilai fungsi di $x=a$ diperoleh dengan mengganti setiap $x$ dengan $a$.</p>
+      <div class="ex">Contoh: $f(x)=x^2+1 \Rightarrow f(2)=2^2+1=5$.</div>`,
+    cek:{q:'Jika $f(x)=x^2-2x$, maka $f(4)=$ ...', opts:['8','16','24','12'], ans:0, why:'$f(4)=16-8=8$.'} },
+  gradien: { judul:'Gradien & Persamaan Garis', ikon:'📐',
+    tanya:'Masih ingatkah kamu rumus gradien garis yang melalui dua titik?',
+    ulas: M`<p>Gradien garis melalui $(x_1,y_1)$ dan $(x_2,y_2)$: $m=\dfrac{y_2-y_1}{x_2-x_1}$.</p>
+      <p>Persamaan garis bergradien $m$ melalui $(x_1,y_1)$: $y-y_1=m(x-x_1)$.</p>
+      <div class="ex">Contoh: titik $(1,2)$ dan $(3,6)$ → $m=\dfrac{6-2}{3-1}=2$.</div>
+      <div class="box">💡 Gradien inilah yang nanti menjadi dasar <b>turunan</b>: gradien garis singgung kurva.</div>`,
+    cek:{q:'Gradien garis melalui $(0,1)$ dan $(2,7)$ adalah ...', opts:['3','2','6','1/3'], ans:0, why:'$m=\\dfrac{7-1}{2-0}=3$.'} },
+  limit: { judul:'Limit Fungsi', ikon:'🎯',
+    tanya:'Masih ingatkah kamu cara menghitung $\\lim_{x\\to2}\\dfrac{x^2-4}{x-2}$?',
+    ulas: M`<p>$\lim_{x\to a}f(x)$ = nilai yang <i>didekati</i> $f(x)$ ketika $x$ mendekati $a$.</p>
+      <p>Jika substitusi langsung menghasilkan $\dfrac{0}{0}$, <b>faktorkan</b> dulu lalu sederhanakan.</p>
+      <div class="ex">$\lim_{x\to2}\dfrac{x^2-4}{x-2}=\lim_{x\to2}\dfrac{(x-2)(x+2)}{x-2}=\lim_{x\to2}(x+2)=4$.</div>
+      <div class="box">💡 Turunan didefinisikan sebagai limit yang berbentuk $\dfrac{0}{0}$, jadi keterampilan ini penting.</div>`,
+    cek:{q:'$\\lim_{x\\to3}\\dfrac{x^2-9}{x-3}=$ ...', opts:['6','0','3','tidak ada'], ans:0, why:'$\\dfrac{(x-3)(x+3)}{x-3}=x+3\\to6$.'} }
+};
+
+// ---- Bab materi inti
+const CHAPTERS = [
+ { id:'c1', judul:'1. Dari Limit ke Turunan', isi: M`
+  <p>Bayangkan sebuah mobil. <b>Kecepatan rata-rata</b> pada selang waktu $[t,t+h]$ adalah $\dfrac{s(t+h)-s(t)}{h}$. Bagaimana dengan <b>kecepatan sesaat</b> tepat di $t$? Kita buat $h$ makin kecil — mendekati nol.</p>
+  <div class="box"><b>Definisi turunan:</b> $$f'(x)=\lim_{h\to0}\frac{f(x+h)-f(x)}{h}$$ Geometrinya: gradien garis singgung kurva di titik $x$. Fisisnya: laju perubahan sesaat (kecepatan sesaat, debit air sesaat, dsb).</div>
+  <div class="ex"><b>Contoh:</b> $f(x)=x^2$.<br>$f'(x)=\lim_{h\to0}\dfrac{(x+h)^2-x^2}{h}=\lim_{h\to0}\dfrac{2xh+h^2}{h}=\lim_{h\to0}(2x+h)=2x$.</div>
+  <p>👉 Lihat sendiri prosesnya di menu <b>Animasi Limit → Turunan</b>.</p>`},
+ { id:'c2', judul:'2. Aturan Dasar Turunan', isi: M`
+  <p>Dengan definisi limit kita dapat membuktikan aturan-aturan praktis berikut:</p>
+  <div class="box"><ul>
+   <li>Konstanta: $f(x)=k \Rightarrow f'(x)=0$</li>
+   <li>Pangkat: $f(x)=x^n \Rightarrow f'(x)=nx^{n-1}$</li>
+   <li>Kelipatan: $f(x)=k\,u(x) \Rightarrow f'(x)=k\,u'(x)$</li>
+   <li>Jumlah/selisih: $(u\pm v)'=u'\pm v'$</li></ul></div>
+  <div class="ex"><b>Contoh:</b> $f(x)=4x^3-5x^2+7x-9 \Rightarrow f'(x)=12x^2-10x+7$.</div>
+  <p>Turunan tingkat tinggi: turunkan lagi hasilnya. $f''(x)$ adalah turunan dari $f'(x)$.</p>`},
+ { id:'c3', judul:'3. Aturan Perkalian & Pembagian', isi: M`
+  <div class="box">
+   <p>Perkalian: $(uv)'=u'v+uv'$</p>
+   <p>Pembagian: $\left(\dfrac{u}{v}\right)'=\dfrac{u'v-uv'}{v^2}$</p></div>
+  <div class="ex"><b>Contoh 1:</b> $f(x)=(x^2)(2x+3)$. $u=x^2,\ v=2x+3$ → $f'=2x(2x+3)+x^2\cdot2=6x^2+6x$.</div>
+  <div class="ex"><b>Contoh 2:</b> $f(x)=\dfrac{x}{x+1}$ → $f'=\dfrac{1\cdot(x+1)-x\cdot1}{(x+1)^2}=\dfrac{1}{(x+1)^2}$.</div>
+  <div class="warn">⚠️ Kesalahan umum: $(uv)'\ne u'v'$.</div>`},
+ { id:'c4', judul:'4. Turunan Fungsi Trigonometri', isi: M`
+  <div class="box"><ul>
+   <li>$(\sin x)'=\cos x$</li><li>$(\cos x)'=-\sin x$</li><li>$(\tan x)'=\sec^2 x$</li></ul></div>
+  <div class="ex"><b>Contoh:</b> $f(x)=2\sin x-3\cos x \Rightarrow f'(x)=2\cos x+3\sin x$.</div>
+  <p>Gabungkan dengan aturan perkalian: $(x\sin x)'=\sin x+x\cos x$.</p>`},
+ { id:'c5', tag:'rantai', judul:'5. Aturan Rantai (Pengayaan)', isi: M`
+  <div class="warn">📌 Bab pengayaan. Guru dapat mengaktifkan/menonaktifkan bab ini lewat <code>CONFIG.ENRICH.rantai</code> sesuai CP Kurikulum Merdeka.</div>
+  <div class="box">Jika $y=f(g(x))$ maka $y'=f'(g(x))\cdot g'(x)$. Atau: $\dfrac{dy}{dx}=\dfrac{dy}{du}\cdot\dfrac{du}{dx}$.</div>
+  <div class="ex"><b>Contoh:</b> $y=(2x+1)^{25}$. Misal $u=2x+1$, $y=u^{25}$ → $y'=25u^{24}\cdot2=50(2x+1)^{24}$.</div>`},
+ { id:'c6', tag:'implisit', judul:'6. Turunan Implisit (Pengayaan)', isi: M`
+  <div class="warn">📌 Bab pengayaan (lihat <code>CONFIG.ENRICH.implisit</code>).</div>
+  <p>Jika $y$ tidak dinyatakan eksplisit, turunkan kedua ruas terhadap $x$ dan ingat $\dfrac{d}{dx}(y^n)=ny^{n-1}\dfrac{dy}{dx}$.</p>
+  <div class="ex"><b>Contoh:</b> $x^2+y^2=25$ → $2x+2y\dfrac{dy}{dx}=0$ → $\dfrac{dy}{dx}=-\dfrac{x}{y}$.</div>`},
+ { id:'c7', judul:'7. Aplikasi Turunan', isi: M`
+  <div class="box"><ul>
+   <li><b>Garis singgung</b> di $x=a$: $y-f(a)=f'(a)(x-a)$.</li>
+   <li><b>Fungsi naik</b> jika $f'(x)>0$; <b>turun</b> jika $f'(x)<0$.</li>
+   <li><b>Titik stasioner</b>: $f'(x)=0$. Jika $f''>0$ → minimum lokal; $f''<0$ → maksimum lokal.</li></ul></div>
+  <div class="ex"><b>Optimasi:</b> Pagar kawat 40 m dipakai membatasi taman persegi panjang. Lebar $x$, panjang $20-x$, luas $A(x)=20x-x^2$. $A'(x)=20-2x=0\Rightarrow x=10$; $A''=-2<0$ (maksimum). Luas maksimum $=100\ \text{m}^2$.</div>
+  <p>Coba pada menu <b>Eksplorasi Grafik</b> untuk melihat garis singgung dan titik stasioner.</p>`}
+];
+
+/* =====================================================================
+   BAGIAN 3 — BANK SOAL (EDIT DI SINI)
+   Format: {q:'soal', opts:[...], ans:indeks_benar(0..), topic:'(opsional, utk diagnostik)', why:'pembahasan', tag:'rantai|implisit (opsional)'}
+   ===================================================================== */
+const BANK = {
+ diag: [
+  {topic:'aljabar', q:'Bentuk sederhana dari $\\dfrac{x^3\\cdot x^2}{x}$ adalah ...', opts:['$x^4$','$x^6$','$x^5$','$x^3$'], ans:0, why:'$x^3\\cdot x^2=x^5$, lalu dibagi $x$ menjadi $x^{5-1}=x^4$.'},
+  {topic:'aljabar', q:'Hasil penjabaran $(x+3)^2$ adalah ...', opts:['$x^2+9$','$x^2+6x+9$','$x^2+3x+9$','$2x+6$'], ans:1, why:'$(a+b)^2=a^2+2ab+b^2$ sehingga $x^2+6x+9$.'},
+  {topic:'fungsi', q:'Jika $f(x)=2x^2-3x$, maka $f(3)=$ ...', opts:['9','15','3','12'], ans:0, why:'$f(3)=2(9)-9=9$.'},
+  {topic:'gradien', q:'Gradien garis yang melalui $(1,2)$ dan $(3,8)$ adalah ...', opts:['3','2','6','1/3'], ans:0, why:'$m=\\dfrac{8-2}{3-1}=3$.'},
+  {topic:'limit', q:'$\\lim_{x\\to2}\\dfrac{x^2-4}{x-2}=$ ...', opts:['0','2','4','tidak ada'], ans:2, why:'Faktorkan: $\\dfrac{(x-2)(x+2)}{x-2}=x+2\\to4$.'},
+  {topic:'limit', q:'$\\lim_{x\\to3}(2x+1)=$ ...', opts:['6','7','5','9'], ans:1, why:'Substitusi langsung: $2(3)+1=7$.'}
+ ],
+ pre: [
+  {q:'Turunan dari $f(x)=x^3$ adalah ...', opts:['$3x^2$','$x^2$','$3x$','$x^4/4$'], ans:0, why:'Aturan pangkat: $nx^{n-1}=3x^2$.'},
+  {q:'Turunan dari $f(x)=5x^2$ adalah ...', opts:['$5x$','$10x$','$10x^2$','$2x$'], ans:1, why:'$5\\cdot2x=10x$.'},
+  {q:'Gradien garis singgung kurva $y=x^2$ di $x=3$ adalah ...', opts:['3','9','6','2'], ans:2, why:'$y\'=2x$, di $x=3$ → $6$.'},
+  {q:'Turunan dari $f(x)=4$ adalah ...', opts:['4','0','1','$4x$'], ans:1, why:'Turunan konstanta adalah 0.'},
+  {q:'Fungsi $f$ naik pada interval jika ...', opts:['$f\'(x)<0$','$f\'(x)=0$','$f\'(x)>0$','$f(x)>0$'], ans:2, why:'Naik berarti gradien garis singgung positif.'}
+ ],
+ form: [
+  {q:'Dengan definisi limit, turunan $f(x)=x^2$ adalah ...', opts:['$x$','$2x$','$2x+h$','$x^2$'], ans:1, why:'$\\lim_{h\\to0}\\dfrac{(x+h)^2-x^2}{h}=\\lim(2x+h)=2x$.'},
+  {q:'Turunan $f(x)=7x^3-x^2+4$ adalah ...', opts:['$21x^2-2x$','$21x^2-x$','$7x^2-2x$','$21x^3-2x$'], ans:0, why:'Turunkan suku demi suku; konstanta 4 menjadi 0.'},
+  {q:'Turunan $f(x)=x^2(2x+3)$ adalah ...', opts:['$4x$','$6x^2+6x$','$2x(2x+3)$','$6x^2+3$'], ans:1, why:'$u=x^2,v=2x+3$: $u\'v+uv\'=2x(2x+3)+2x^2=6x^2+6x$.'},
+  {q:'Turunan $f(x)=\\dfrac{x^2}{x-1}$ adalah ...', opts:['$\\dfrac{x^2-2x}{(x-1)^2}$','$\\dfrac{2x}{1}$','$\\dfrac{x^2+2x}{(x-1)^2}$','$\\dfrac{2x}{(x-1)^2}$'], ans:0, why:'$\\dfrac{2x(x-1)-x^2\\cdot1}{(x-1)^2}=\\dfrac{x^2-2x}{(x-1)^2}$.'},
+  {q:'Turunan $f(x)=2\\sin x-3\\cos x$ adalah ...', opts:['$2\\cos x-3\\sin x$','$2\\cos x+3\\sin x$','$-2\\cos x+3\\sin x$','$2\\sin x+3\\cos x$'], ans:1, why:'$(\\sin x)\'=\\cos x$, $(\\cos x)\'=-\\sin x$ sehingga $2\\cos x+3\\sin x$.'},
+  {q:'Nilai maksimum $f(x)=-x^2+6x-5$ adalah ...', opts:['3','4','5','9'], ans:1, why:'$f\'=-2x+6=0\\Rightarrow x=3$; $f(3)=-9+18-5=4$.'},
+  {tag:'rantai', q:'Turunan $f(x)=(2x+1)^5$ adalah ...', opts:['$5(2x+1)^4$','$10(2x+1)^4$','$2(2x+1)^4$','$(2x+1)^4$'], ans:1, why:'Aturan rantai: $5(2x+1)^4\\cdot2=10(2x+1)^4$.'},
+  {tag:'implisit', q:'Dari $x^2+y^2=25$, nilai $\\dfrac{dy}{dx}$ adalah ...', opts:['$-\\dfrac{x}{y}$','$\\dfrac{x}{y}$','$-\\dfrac{y}{x}$','$2x+2y$'], ans:0, why:'$2x+2y\\,y\'=0\\Rightarrow y\'=-x/y$.'}
+ ],
+ post: [
+  {q:'Turunan $f(x)=3x^4-2x$ adalah ...', opts:['$12x^3-2$','$12x^3$','$3x^3-2$','$12x^4-2$'], ans:0, why:'$3\\cdot4x^3-2=12x^3-2$.'},
+  {q:'Turunan $f(x)=(x^2+1)(x-3)$ adalah ...', opts:['$2x$','$3x^2-6x+1$','$2x^2-6x$','$x^3-3x^2$'], ans:1, why:'$2x(x-3)+(x^2+1)=3x^2-6x+1$.'},
+  {q:'Turunan $f(x)=\\dfrac{x}{x+1}$ adalah ...', opts:['$\\dfrac{1}{(x+1)^2}$','$\\dfrac{1}{x+1}$','$\\dfrac{2x+1}{(x+1)^2}$','$\\dfrac{-1}{(x+1)^2}$'], ans:0, why:'$\\dfrac{(x+1)-x}{(x+1)^2}=\\dfrac{1}{(x+1)^2}$.'},
+  {q:'Turunan $f(x)=\\sin x+\\cos x$ adalah ...', opts:['$\\cos x+\\sin x$','$\\cos x-\\sin x$','$-\\cos x-\\sin x$','$\\sin x-\\cos x$'], ans:1, why:'$(\\sin x)\'=\\cos x$ dan $(\\cos x)\'=-\\sin x$.'},
+  {q:'Gradien garis singgung $y=x^2-4x+3$ di $x=1$ adalah ...', opts:['2','-2','0','-4'], ans:1, why:'$y\'=2x-4$; di $x=1$: $-2$.'},
+  {q:'Titik stasioner $f(x)=x^2-6x+5$ terjadi di $x=$ ...', opts:['2','3','6','5'], ans:1, why:'$f\'=2x-6=0\\Rightarrow x=3$.'},
+  {q:'Kawat 40 m membatasi taman persegi panjang. Luas maksimum taman adalah ...', opts:['80 m²','100 m²','120 m²','400 m²'], ans:1, why:'$A=x(20-x)$; $A\'=0\\Rightarrow x=10$; $A=100$.'},
+  {q:'Fungsi $f(x)=x^3-3x$ naik pada ...', opts:['$-1 \\lt x \\lt 1$','$x \\lt -1$ atau $x \\gt 1$','$x \\gt 0$','$x \\lt 0$'], ans:1, why:'$f\'=3x^2-3 \\gt 0\\iff x \\lt -1$ atau $x \\gt 1$.'},
+  {tag:'rantai', q:'Turunan $f(x)=(3x-2)^4$ adalah ...', opts:['$4(3x-2)^3$','$12(3x-2)^3$','$3(3x-2)^3$','$12(3x-2)^4$'], ans:1, why:'$4(3x-2)^3\\cdot3=12(3x-2)^3$.'}
+ ]
+};
+
+const QUIZ_META = {
+  diag:{ judul:'Tes Diagnostik Prasyarat', warna:'amber', mode:'end',
+    desc:'Mengecek kesiapan materi prasyarat (aljabar, fungsi, gradien, limit). Hasilnya menentukan treatment apersepsi sebelum masuk materi inti. Ini BUKAN pretest materi turunan.'},
+  pre:{ judul:'Pretest Materi Turunan', warna:'sky', mode:'end',
+    desc:'Mengukur kemampuan awal materi turunan (dipakai untuk menghitung N-Gain). Tidak masalah jika banyak yang belum bisa.'},
+  form:{ judul:'Latihan Formatif', warna:'teal', mode:'instant',
+    desc:'Latihan untuk belajar, bukan penilaian akhir. Setiap jawaban langsung diberi pembahasan.'},
+  post:{ judul:'Post-Test (Evaluasi Akhir)', warna:'purple', mode:'end',
+    desc:'Evaluasi capaian akhir seluruh materi. Skor dibandingkan dengan pretest untuk menghitung N-Gain.'}
+};
+
+// ---- Petunjuk penggunaan (pop-up panduan)
+const GUIDE = [
+ {ikon:'👋', t:'Selamat datang di E-Kalkulus', d:'Kamu belajar mandiri tanpa pendamping, jadi ikuti urutan langkah yang disediakan. Pop-up ini bisa dibuka lagi kapan saja lewat tombol “❓ Petunjuk”.'},
+ {ikon:'🧭', t:'Mulai dari Beranda', d:'Di Beranda ada kartu “Langkah berikutnya” yang menunjukkan apa yang harus kamu klik sekarang. Menu yang berdenyut biru di samping adalah langkah yang disarankan.'},
+ {ikon:'🩺', t:'Langkah 1–2: Diagnostik & Apersepsi', d:'Kerjakan Tes Diagnostik untuk mengecek prasyarat. Lalu buka Apersepsi: jawab “masih ingat / belum”, dan pelajari treatment pada topik yang masih lemah.'},
+ {ikon:'📖', t:'Langkah 3–5: Pretest, Materi, Animasi', d:'Kerjakan Pretest, baca bab materi berurutan, lalu lihat animasi limit→turunan dan eksplorasi grafik untuk menemukan sendiri konsepnya.'},
+ {ikon:'✏️', t:'Langkah 6–8: Latihan, Tugas, Post-Test', d:'Latihan formatif punya pembahasan langsung. Kumpulkan tugas (Polya) ke guru, lalu tutup dengan Post-Test. Punya pertanyaan? Tulis di Forum Diskusi, jangan dipendam.'}
+];
+
+/* =====================================================================
+   BAGIAN 4 — DATABASE (localStorage di browser) 
+   Catatan: data tersimpan per-browser/perangkat. Untuk data bersama banyak
+   perangkat dibutuhkan backend (mis. Firebase/Supabase) — lihat catatan di chat.
+   ===================================================================== */
+const KEY = 'ekalkulus_v3';
+const FB = (CONFIG.firebaseUrl||'').trim().replace(/\/+$/,'');
+const REMOTE = !!FB;
+const AUTH_ON = !!(CONFIG.firebase && CONFIG.firebase.apiKey);
+let AUTHTOK = null, FAUTH = null;   // token Firebase Auth milik pengguna yang sedang masuk
+const A = u => AUTHTOK ? u+(u.includes('?')?'&':'?')+'auth='+encodeURIComponent(AUTHTOK) : u;
+const SYNC = {state: REMOTE?'connecting':'local', raw:null, busy:0, renderPending:false};
+let shadow = {};     // salinan terakhir yang sudah sama dengan server
+function emptyDB(){ return {users:{},extraMaterials:[],videos:[],subs:[],tasks:[],threads:[]}; }
+function seed(){ return {
+  users:{}, extraMaterials:[], videos:[], subs:[],
+  tasks:[{id:'t1', title:'Tugas Proyek: Optimasi Taman 40 m (Polya)', cat:'Optimasi Polya', deadline:'', instr:
+`Pagar kawat sepanjang 40 m dipakai membatasi taman berbentuk persegi panjang. Tentukan ukuran taman agar luasnya maksimum.
+Tuliskan penyelesaian dengan 4 tahap Polya:
+1. Memahami masalah (diketahui, ditanya)
+2. Merencanakan (model fungsi luas)
+3. Melaksanakan (turunan, titik stasioner, nilai maksimum)
+4. Memeriksa kembali (uji turunan kedua / cek dengan nilai lain)`}],
+  threads:[{id:'f1', title:'Kenapa turunan konstanta itu nol?', cat:'Aturan Dasar', author:'Contoh Siswa', role:'siswa', time:Date.now()-86400000,
+    content:'Aku masih bingung, kenapa turunan dari f(x)=5 nilainya nol?',
+    replies:[{id:'r1', author:'Guru', role:'guru', time:Date.now()-43200000, content:'Grafik f(x)=5 berupa garis datar, gradiennya selalu 0. Coba cek di menu Eksplorasi Grafik dengan mengetik 5.'}]}]
+};}
+function load(){
+  if(REMOTE) return emptyDB();           // mode server: data diambil dari Firebase
+  try{ const d=JSON.parse(localStorage.getItem(KEY)); if(d&&d.users) return d; }catch(e){}
+  const s=seed(); try{ localStorage.setItem(KEY,JSON.stringify(s)); }catch(e){} return s;
+}
+let db = load();
+
+/* --- Format data di server (dipecah per item agar tidak saling menimpa) --- */
+const skey = s=>String(s).replace(/[.$#\[\]\/]/g,'_');
+const fbUrl = p=>A(FB+'/'+p.split('/').map(encodeURIComponent).join('/')+'.json');
+function flatten(d){
+  const o={};
+  Object.values(d.users).forEach(u=>{
+    const b='users/'+skey(u.name);
+    o[b+'/info']={name:u.name,email:u.email||'',joined:u.joined||0,apersDone:!!u.apersDone,animSeen:!!u.animSeen,guideSeen:!!u.guideSeen};
+    if(Object.keys(u.chapters||{}).length) o[b+'/chapters']=u.chapters;
+    if(Object.keys(u.apers||{}).length) o[b+'/apers']=u.apers;
+    Object.entries(u.quiz||{}).forEach(([id,r])=>{ o[b+'/quiz/'+id]={done:true,score:r.score,ok:r.ok,total:r.total,at:r.at,ans:(r.ans||[]).map(a=>a==null?'-':a).join(',')}; });
+  });
+  d.tasks.forEach(t=>{o['tasks/'+skey(t.id)]=t;});
+  d.extraMaterials.forEach(m=>{o['materials/'+skey(m.id)]=m;});
+  d.videos.forEach(v=>{o['videos/'+skey(v.id)]=v;});
+  d.subs.forEach(x=>{o['subs/'+skey(x.id)]=x;});
+  d.threads.forEach(t=>{ const {replies,...meta}=t; o['threads/'+skey(t.id)]=meta; (replies||[]).forEach(r=>{ o['replies/'+skey(t.id)+'/'+skey(r.id)]=r; }); });
+  return o;
+}
+function unflatten(r){
+  r=r||{}; const d=emptyDB(); const list=o=>Object.values(o||{});
+  list(r.users).forEach(x=>{ const i=x.info; if(!i||!i.name) return; const q={};
+    Object.entries(x.quiz||{}).forEach(([id,v])=>{ q[id]={...v,ans:String(v.ans==null?'':v.ans).split(',').map(a=>(a===''||a==='-')?null:+a)}; });
+    d.users[i.name]={name:i.name,email:i.email||'',joined:i.joined,apersDone:!!i.apersDone,animSeen:!!i.animSeen,guideSeen:!!i.guideSeen,chapters:x.chapters||{},apers:x.apers||{},quiz:q}; });
+  d.tasks=list(r.tasks); d.extraMaterials=list(r.materials); d.videos=list(r.videos); d.subs=list(r.subs);
+  d.threads=list(r.threads).map(t=>({...t,replies:list((r.replies||{})[skey(t.id)]).sort((a,b)=>a.time-b.time)}));
+  return d;
+}
+function isDirty(){
+  const cur=flatten(db);
+  return Object.keys(cur).some(p=>shadow[p]!==JSON.stringify(cur[p])) || Object.keys(shadow).some(p=>!(p in cur));
+}
+/* Dipanggil setiap data berubah. Hanya mengirim bagian yang berubah. */
+async function save(){
+  try{ if(!REMOTE) localStorage.setItem(KEY,JSON.stringify(db)); }catch(e){ if(!REMOTE) toast('Gagal menyimpan data (penyimpanan penuh?)','err'); }
+  if(!REMOTE) return true;
+  const cur=flatten(db), ops=[];
+  for(const [p,v] of Object.entries(cur)){ const j=JSON.stringify(v); if(shadow[p]!==j) ops.push([p,'PUT',v,j]); }
+  for(const p of Object.keys(shadow)) if(!(p in cur)) ops.push([p,'DELETE']);
+  if(!ops.length) return true;
+  SYNC.busy++;
+  try{
+    await Promise.all(ops.map(async([p,m,v,j])=>{
+      const r=await fetch(fbUrl(p),{method:m,headers:{'Content-Type':'application/json'},body:m==='PUT'?JSON.stringify(v):undefined});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      if(m==='PUT') shadow[p]=j; else delete shadow[p];
+    }));
+    SYNC.state='online'; return true;
+  }catch(e){ SYNC.state='error'; toast('Gagal menyimpan ke server. Cek internet dan aturan (rules) Firebase.','err'); return false; }
+  finally{ SYNC.busy--; badge(); }
+}
+async function seedRemote(){
+  db=seed(); shadow={}; SYNC.raw=null;
+  await save();
+  try{ await fetch(fbUrl('meta/seeded'),{method:'PUT',body:'true'}); }catch(e){}
+}
+async function pull(force){
+  if(!REMOTE||SYNC.busy||(AUTH_ON&&!AUTHTOK)) return false;
+  try{
+    if(isDirty()){ await save(); if(isDirty()) return false; }   // jangan timpa perubahan yang belum terkirim
+    const rs=await fetch(A(FB+'/.json?shallow=true')); if(!rs.ok) throw new Error('HTTP '+rs.status);
+    const keys=Object.keys((await rs.json())||{}).filter(k=>k!=='files').sort();
+    const parts=await Promise.all(keys.map(async k=>{ const r=await fetch(A(FB+'/'+encodeURIComponent(k)+'.json')); if(!r.ok) throw new Error('HTTP '+r.status); return [k,await r.json()]; }));
+    const rootObj={}; parts.forEach(([k,v])=>{ rootObj[k]=v; });
+    const text=JSON.stringify(rootObj); SYNC.state='online';
+    if(text===SYNC.raw && !force){ badge(); maybeRender(); return true; }
+    const root=JSON.parse(text);
+    if(!root || !(root.meta && root.meta.seeded)){ await seedRemote(); SYNC.renderPending=true; maybeRender(); return true; }
+    SYNC.raw=text; db=unflatten(root); shadow={};
+    const f=flatten(db); for(const p in f) shadow[p]=JSON.stringify(f[p]);
+    SYNC.renderPending=true; badge(); maybeRender(); return true;
+  }catch(e){ SYNC.state='error'; badge(); return false; }
+}
+function safeToRender(){
+  if(!S || Q || view==='quiz' || view==='anim' || view==='graf') return false;
+  if(document.querySelector('#modal > *')) return false;
+  const ae=document.activeElement; if(ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type!=='range') return false;
+  return ![...document.querySelectorAll('#main textarea, #main input:not([type=range]):not([type=file])')].some(e=>e.value!==e.defaultValue);
+}
+function maybeRender(){ if(SYNC.renderPending && safeToRender()){ SYNC.renderPending=false; render(); } }
+function badge(){
+  const e=document.querySelector('#syncBadge'); if(!e) return;
+  const m={local:['💾 Mode lokal','text-amber-700'],connecting:['⏳ Menyambung…','text-slate-500'],online:['🟢 Tersinkron','text-emerald-700'],error:['🔴 Tidak terhubung','text-rose-700']}[SYNC.state];
+  e.textContent=m[0]; e.className='hidden sm:inline text-[11px] font-bold '+m[1];
+}
+async function resetAll(){
+  if(REMOTE){ try{ await fetch(A(FB+'/.json'),{method:'DELETE'}); }catch(e){ return toast('Gagal menghubungi server','err'); } await seedRemote(); }
+  else { Object.keys(localStorage).filter(k=>k.startsWith('ekalkulus_file_')).forEach(k=>localStorage.removeItem(k)); db=seed(); await save(); }
+}
+
+/* --- Penyimpanan file lampiran tugas ---
+   File disimpan TERPISAH dari db (di node "files/") supaya sinkronisasi 5 detik tetap ringan.
+   Di db.subs hanya tersimpan metadata file (id, nama, tipe, ukuran). --- */
+const FILE_MAX_MB=3, FILE_MAX_N=3;
+async function putFile(id,obj){
+  if(REMOTE){ const r=await fetch(fbUrl('files/'+skey(id)),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)}); if(!r.ok) throw new Error('HTTP '+r.status); }
+  else localStorage.setItem('ekalkulus_file_'+id,JSON.stringify(obj));
+}
+async function getFile(id){
+  if(REMOTE){ const r=await fetch(fbUrl('files/'+skey(id))); if(!r.ok) throw new Error('HTTP '+r.status); return await r.json(); }
+  return JSON.parse(localStorage.getItem('ekalkulus_file_'+id)||'null');
+}
+async function delFile(id){ try{ if(REMOTE) await fetch(fbUrl('files/'+skey(id)),{method:'DELETE'}); else localStorage.removeItem('ekalkulus_file_'+id); }catch(e){} }
+
+/* --- Hash SHA-256 (untuk kode guru) --- */
+function sha256(str){
+  const K=[],H0=[]; let n=2,c=0;
+  while(c<64){ let pr=true; for(let i=2;i*i<=n;i++) if(n%i===0){pr=false;break;} if(pr){ if(c<8) H0[c]=(Math.pow(n,.5)%1*4294967296)|0; K[c]=(Math.pow(n,1/3)%1*4294967296)|0; c++; } n++; }
+  const rr=(v,k)=>(v>>>k)|(v<<(32-k));
+  const m=unescape(encodeURIComponent(str)), l=m.length, nw=(((l+8)>>6)+1)*16, w=new Array(nw).fill(0);
+  for(let i=0;i<l;i++) w[i>>2]|=m.charCodeAt(i)<<(24-(i%4)*8);
+  w[l>>2]|=0x80<<(24-(l%4)*8); w[nw-1]=l*8;
+  let h=H0.slice();
+  for(let j=0;j<nw;j+=16){
+    const x=w.slice(j,j+16);
+    for(let i=16;i<64;i++){ const s0=rr(x[i-15],7)^rr(x[i-15],18)^(x[i-15]>>>3), s1=rr(x[i-2],17)^rr(x[i-2],19)^(x[i-2]>>>10); x[i]=(x[i-16]+s0+x[i-7]+s1)|0; }
+    let [a,b,cc,d,e,f,g,hh]=h;
+    for(let i=0;i<64;i++){ const S1=rr(e,6)^rr(e,11)^rr(e,25), ch=(e&f)^(~e&g), t1=(hh+S1+ch+K[i]+x[i])|0, S0=rr(a,2)^rr(a,13)^rr(a,22), mj=(a&b)^(a&cc)^(b&cc), t2=(S0+mj)|0; hh=g;g=f;f=e;e=(d+t1)|0;d=cc;cc=b;b=a;a=(t1+t2)|0; }
+    h=[(h[0]+a)|0,(h[1]+b)|0,(h[2]+cc)|0,(h[3]+d)|0,(h[4]+e)|0,(h[5]+f)|0,(h[6]+g)|0,(h[7]+hh)|0];
+  }
+  return h.map(v=>('00000000'+(v>>>0).toString(16)).slice(-8)).join('');
+}
+window.hashKode = k=>sha256(String(k).trim().toUpperCase());
+
+/* =====================================================================
+   BAGIAN 5 — LOGIKA APLIKASI
+   ===================================================================== */
+const $ = s=>document.querySelector(s);
+const esc = s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime = t=>new Date(t).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+let S = JSON.parse(localStorage.getItem('ekalkulus_session')||'null'); // {name,role}
+let view = 'home';
+let Q = null;      // sesi kuis berjalan
+let timerH = null, animTok = 0;
+
+function toast(msg,type){
+  const d=document.createElement('div');
+  d.className='pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-sm font-semibold text-white '+(type==='err'?'bg-rose-600':'bg-slate-900');
+  d.textContent=msg; $('#toast').appendChild(d); setTimeout(()=>d.remove(),3200);
+}
+function typeset(){
+  const go=()=>{ try{ window.renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false}); }catch(e){} };
+  if(window.renderMathInElement) go(); else window.addEventListener('load',go,{once:true});
+}
+const U = ()=> S && S.role==='siswa' ? db.users[S.name] : null;
+const activeQs = id => BANK[id].filter(q=>!q.tag || CONFIG.ENRICH[q.tag]);
+const activeChapters = ()=> CHAPTERS.filter(c=>!c.tag || CONFIG.ENRICH[c.tag]);
+const qres = (u,id)=> (u && u.quiz && u.quiz[id]) || null;
+const nGain = u=>{ const a=qres(u,'pre'), b=qres(u,'post'); if(!a||!b) return null; if(a.score>=100) return {v:null,k:'-'}; const g=(b.score-a.score)/(100-a.score); return {v:g,k:g>=.7?'Tinggi':g>=.3?'Sedang':'Rendah'}; };
+
+/* ---------- LOGIN ---------- */
+async function login(role){
+  const code=$('#lgCode').value.trim().toUpperCase();
+  let name=$('#lgName').value.trim().replace(/\s+/g,' ').toUpperCase();
+  if(role==='siswa' && code!==CONFIG.kodeSiswa.toUpperCase()) return toast('Kode akses siswa salah','err');
+  if(role==='guru' && sha256(code)!==CONFIG.kodeGuruHash) return toast('Kode akses guru salah','err');
+  if(!name){ if(role==='siswa') return toast('Isi nama lengkap dulu','err'); name='GURU'; }
+  if(REMOTE){ toast('Menghubungkan ke server…'); const ok=await pull(true); if(!ok) return toast('Tidak dapat terhubung ke server. Periksa internet lalu coba lagi.','err'); }
+  if(role==='siswa'){ const ex=Object.keys(db.users).find(k=>k.toLowerCase()===name.toLowerCase()); if(ex) name=ex; }
+  S={name,role}; localStorage.setItem('ekalkulus_session',JSON.stringify(S));
+  if(role==='siswa' && !db.users[name]){ db.users[name]={name,joined:Date.now(),quiz:{},chapters:{},apers:{},apersDone:false,animSeen:false,guideSeen:false}; save(); }
+  view='home'; render();
+  if(role==='siswa' && !db.users[name].guideSeen){ db.users[name].guideSeen=true; save(); showGuide(0); }
+}
+function logout(){ clearTimers(); S=null; Q=null; localStorage.removeItem('ekalkulus_session'); if(FAUTH){ AUTHTOK=null; FAUTH.signOut().catch(()=>{}); } render(); }
+
+/* ---------- LOGIN AKUN GOOGLE ---------- */
+const lc = x=>String(x||'').trim().toLowerCase();
+const isGuruEmail = e=>(CONFIG.guruEmails||[]).map(lc).includes(lc(e));
+async function googleLogin(){
+  if(typeof firebase==='undefined'||!FAUTH) return toast('Layanan Google belum termuat. Periksa internet lalu muat ulang halaman.','err');
+  const prov=new firebase.auth.GoogleAuthProvider(); prov.setCustomParameters({prompt:'select_account'});
+  try{
+    const r=await FAUTH.signInWithPopup(prov);
+    AUTHTOK=await r.user.getIdToken();
+    await finishLogin(r.user);
+  }catch(e){
+    if(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment'){ FAUTH.signInWithRedirect(prov); return; }
+    if(e.code==='auth/popup-closed-by-user'||e.code==='auth/cancelled-popup-request') return;
+    if(e.code==='auth/unauthorized-domain') return toast('Domain halaman ini belum diizinkan di Firebase (Authentication > Settings > Authorized domains).','err');
+    toast('Gagal masuk dengan Google: '+(e.code||e.message),'err');
+  }
+}
+async function finishLogin(user){
+  const email=lc(user.email), guru=isGuruEmail(email);
+  if(!guru && CONFIG.allowedDomain && !email.endsWith('@'+lc(CONFIG.allowedDomain).replace(/^@/,''))){
+    await FAUTH.signOut().catch(()=>{}); AUTHTOK=null; S=null; render();
+    return toast('Gunakan akun Google dengan domain @'+CONFIG.allowedDomain.replace(/^@/,''),'err');
+  }
+  if(REMOTE){ toast('Menghubungkan ke server…'); const ok=await pull(true); if(!ok){ toast('Tidak dapat terhubung ke server. Periksa internet / aturan (rules) Firebase.','err'); return; } }
+  let name;
+  if(guru) name=(user.displayName||'Guru').replace(/\s+/g,' ').trim().toUpperCase();
+  else{
+    const gname=(user.displayName||email.split('@')[0]).replace(/\s+/g,' ').trim().toUpperCase();
+    const byMail=Object.values(db.users).find(u=>lc(u.email)===email);
+    const legacy=Object.values(db.users).find(u=>!u.email && lc(u.name)===lc(gname));   // akun lama (login kode) diklaim lewat nama yang sama
+    const clash=Object.values(db.users).find(u=>u.email && lc(u.email)!==email && lc(u.name)===lc(gname));
+    name = byMail ? byMail.name : legacy ? legacy.name : clash ? gname+' ('+email.split('@')[0].toUpperCase()+')' : gname;
+    if(!db.users[name]) db.users[name]={name,email,joined:Date.now(),quiz:{},chapters:{},apers:{},apersDone:false,animSeen:false,guideSeen:false};
+    else if(!db.users[name].email) db.users[name].email=email;
+    save();
+  }
+  S={name,role:guru?'guru':'siswa',email}; localStorage.setItem('ekalkulus_session',JSON.stringify(S));
+  startSync(); view='home'; render();
+  if(!guru && !db.users[name].guideSeen){ db.users[name].guideSeen=true; save(); showGuide(0); }
+}
+let syncOn=false;
+function startSync(){ if(!REMOTE||syncOn) return; syncOn=true; setInterval(()=>pull(),5000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) pull(); }); }
+function go(v){ clearTimers(); if(v!=='quiz') Q=null; view=v; render(); window.scrollTo(0,0); }
+function clearTimers(){ if(timerH){clearInterval(timerH);timerH=null;} animTok++; }
+
+/* ---------- LANGKAH BELAJAR ---------- */
+function steps(u){
+  const ch=activeChapters().filter(c=>c.id!=='c5'&&c.id!=='c6'); // inti
+  const mySubs=db.subs.filter(s=>s.student===u.name);
+  return [
+   {v:'diag', ikon:'🩺', t:'Tes Diagnostik', d:'Cek kesiapan prasyarat', done:!!qres(u,'diag')},
+   {v:'apers', ikon:'🧠', t:'Apersepsi & Treatment', d:'Ingat kembali materi prasyarat', done:u.apersDone},
+   {v:'quiz:pre', ikon:'📝', t:'Pretest', d:'Ukur kemampuan awal turunan', done:!!qres(u,'pre')},
+   {v:'materi', ikon:'📖', t:'Materi Inti', d:'Baca bab materi berurutan', done:ch.every(c=>u.chapters[c.id])},
+   {v:'anim', ikon:'🎬', t:'Animasi Limit → Turunan', d:'Temukan konsep turunan', done:u.animSeen},
+   {v:'quiz:form', ikon:'✏️', t:'Latihan Formatif', d:'Latihan + pembahasan', done:!!qres(u,'form')},
+   {v:'tugas', ikon:'📤', t:'Kumpulkan Tugas (Polya)', d:'Pecahkan masalah optimasi', done:mySubs.length>0},
+   {v:'quiz:post', ikon:'🏆', t:'Post-Test', d:'Evaluasi akhir', done:!!qres(u,'post')}
+  ];
+}
+const nextStep = u=> steps(u).find(s=>!s.done);
+const progress = u=>{ const s=steps(u); return Math.round(s.filter(x=>x.done).length/s.length*100); };
+
+/* ---------- RENDER UTAMA ---------- */
+function render(){
+  clearTimers();
+  if(!S){ $('#app').innerHTML=landing(); typeset(); return; }
+  const stu = S.role==='siswa';
+  if(stu && !db.users[S.name]){ logout(); return; }
+  const nav = stu ? [
+    ['home','🏠','Beranda'],['diag','🩺','Tes Diagnostik'],['apers','🧠','Apersepsi'],['pre','📝','Pretest'],
+    ['materi','📖','Materi Inti'],['anim','🎬','Animasi Limit→Turunan'],['graf','📊','Eksplorasi Grafik'],
+    ['form','✏️','Latihan Formatif'],['tugas','📤','Tugas'],['post','🏆','Post-Test'],
+    ['video','🎥','Video & Bahan'],['forum','💬','Forum Diskusi'],['rapor','📈','Rapor & N-Gain']
+  ] : [['home','📊','Ikhtisar & Rekap'],['gmat','📖','Materi & Video Tambahan'],['gtugas','📝','Tugas & Penilaian'],['forum','💬','Forum Diskusi'],['gdata','💾','Data & Backup']];
+  const u=U(), nxt = u?nextStep(u):null;
+  const nextView = nxt ? nxt.v.replace('quiz:','') : null;
+  const navHtml = nav.map(([v,i,l])=>{
+    const active = view===v || (view==='quiz'&&Q&&Q.id===v);
+    const hint = nextView===v && !active;
+    return `<button onclick="go('${v}')" class="shrink-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-left transition ${active?'bg-blue-600 text-white shadow':'text-slate-600 hover:bg-slate-100'} ${hint?'ring-2 ring-blue-400 pulse-ring':''}"><span>${i}</span><span class="whitespace-nowrap">${l}</span></button>`;
+  }).join('');
+  $('#app').innerHTML = `
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5"><span class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-700 to-sky-500 text-white flex items-center justify-center text-xl">📐</span>
+        <div><div class="font-extrabold leading-tight">${esc(CONFIG.appName)}</div><div class="text-[11px] text-slate-500 hidden sm:block">${esc(CONFIG.subtitle)}</div></div></div>
+      <div class="flex items-center gap-2 text-sm">
+        ${stu?`<div class="hidden sm:flex items-center gap-2 mr-2"><div class="w-28 h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-blue-600" style="width:${progress(u)}%"></div></div><span class="text-xs font-bold text-blue-700">${progress(u)}%</span></div>`:''}
+        <span id="syncBadge" class="hidden sm:inline text-[11px] font-bold"></span>
+        <button onclick="showGuide(0)" class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-bold text-xs">❓ Petunjuk</button>
+        <span class="hidden md:inline text-xs text-slate-500">${stu?'👨‍🎓':'👨‍🏫'} ${esc(S.name)}</span>
+        <button onclick="logout()" class="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-bold text-xs">Keluar</button>
+      </div></div></header>
+  <div class="max-w-7xl mx-auto px-4 py-5 flex flex-col lg:flex-row gap-5">
+    <nav class="lg:w-64 shrink-0"><div class="flex lg:flex-col gap-1.5 overflow-x-auto pb-2 lg:sticky lg:top-20">${navHtml}</div></nav>
+    <main id="main" class="flex-1 min-w-0 space-y-5"></main>
+  </div>`;
+  const pages = {home:stu?pgHome:pgTeacherHome, diag:()=>pgQuiz('diag'), pre:()=>pgQuiz('pre'), form:()=>pgQuiz('form'), post:()=>pgQuiz('post'),
+    quiz:pgQuizRun, apers:pgApers, materi:pgMateri, anim:pgAnim, graf:pgGraf, tugas:pgTugas, video:pgVideo, forum:pgForum, rapor:pgRapor,
+    gmat:pgGMat, gtugas:pgGTugas, gdata:pgGData};
+  $('#main').innerHTML = (pages[view]||pgHome)();
+  badge();
+  typeset();
+  loadThumbs();
+  const after={anim:initAnim,graf:initGraf}[view]; if(after) setTimeout(after,30);
+  if(view==='quiz' && Q) startTimerUI();
+  if(view==='apers'||view==='anim'){} 
+}
+const card = (inner,cls='')=>`<section class="bg-white border border-slate-200 rounded-3xl p-5 sm:p-7 shadow-sm ${cls}">${inner}</section>`;
+const head = (kick,title,sub='')=>`<div class="border-b pb-3 mb-4"><div class="text-xs font-bold text-blue-600 uppercase tracking-wider">${kick}</div><h2 class="text-xl font-extrabold text-slate-900">${title}</h2>${sub?`<p class="text-sm text-slate-500 mt-0.5">${sub}</p>`:''}</div>`;
+
+/* ---------- LANDING ---------- */
+function landing(){ return `
+<div class="min-h-screen bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white flex items-center justify-center p-4">
+ <div class="max-w-5xl w-full grid md:grid-cols-2 gap-8 items-center">
+  <div class="space-y-5">
+    <div class="inline-block px-3 py-1 rounded-full bg-white/10 text-blue-200 text-xs font-semibold border border-white/15">🎓 ${esc(CONFIG.instansi)}</div>
+    <h1 class="text-4xl sm:text-5xl font-black leading-tight">${esc(CONFIG.appName)}<br><span class="text-sky-300 text-3xl sm:text-4xl">Belajar Turunan Fungsi Secara Mandiri</span></h1>
+    <p class="text-blue-100 text-sm leading-relaxed">Mulai dari mengecek prasyarat, menemukan konsep lewat animasi, berlatih dengan pembahasan, hingga evaluasi N-Gain. Ada petunjuk langkah demi langkah dan forum tanya jawab.</p>
+    <div class="grid grid-cols-2 gap-2 text-xs">
+      ${['🩺 Tes diagnostik & treatment','🎬 Animasi limit → turunan','✏️ Latihan + pembahasan','💬 Forum diskusi'].map(x=>`<div class="p-3 rounded-xl bg-white/5 border border-white/10">${x}</div>`).join('')}
+    </div>
+  </div>
+  <div class="bg-white text-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-4">
+    <h2 class="text-xl font-extrabold">Masuk ke Platform</h2>${AUTH_ON?`<button onclick="googleLogin()" class="w-full py-3.5 rounded-xl border-2 border-slate-200 hover:border-blue-400 hover:bg-blue-50 transition flex items-center justify-center gap-3 font-extrabold text-sm text-slate-700">
+      <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
+      Masuk dengan Google</button>
+    <p class="text-[11px] text-slate-500 leading-relaxed">Pilih akun Google kamu. ${CONFIG.allowedDomain?`Siswa wajib memakai akun <b>@${esc(CONFIG.allowedDomain.replace(/^@/,''))}</b>. `:''}Akun guru dikenali otomatis dari email yang didaftarkan; akun lain masuk sebagai siswa.</p>`:`
+    <div><label class="text-xs font-bold uppercase text-slate-600">Kode Akses</label>
+      <input id="lgCode" class="w-full mt-1 px-4 py-3 border rounded-xl font-mono font-bold uppercase tracking-wider" placeholder="Kode akses"></div>
+    <div><label class="text-xs font-bold uppercase text-slate-600">Nama Lengkap</label>
+      <input id="lgName" oninput="const i=this,a=i.selectionStart,b=i.selectionEnd;i.value=i.value.toUpperCase();i.setSelectionRange(a,b)" style="text-transform:uppercase" class="w-full mt-1 px-4 py-3 border rounded-xl" placeholder="Nama kamu"></div>
+    <div class="grid grid-cols-2 gap-2">
+      <button onclick="login('siswa')" class="py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm">👨‍🎓 Masuk Siswa</button>
+      <button onclick="login('guru')" class="py-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-extrabold text-sm">👨‍🏫 Masuk Guru</button>
+    </div>
+    <p class="text-[11px] text-slate-400">Kode akses siswa diberikan oleh guru.</p>`}
+  </div></div></div>`; }
+
+/* ---------- PETUNJUK POP-UP ---------- */
+function showGuide(i){
+  const g=GUIDE[i]; const last=i===GUIDE.length-1;
+  $('#modal').innerHTML=`<div class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+   <div class="bg-white rounded-3xl max-w-md w-full p-7 shadow-2xl text-center space-y-4">
+    <div class="text-5xl">${g.ikon}</div><h3 class="text-xl font-extrabold">${g.t}</h3>
+    <p class="text-sm text-slate-600 leading-relaxed">${g.d}</p>
+    <div class="flex justify-center gap-1.5">${GUIDE.map((_,k)=>`<span class="w-2 h-2 rounded-full ${k===i?'bg-blue-600':'bg-slate-200'}"></span>`).join('')}</div>
+    <div class="flex justify-between gap-2 pt-2">
+      <button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-xs font-semibold text-slate-500">Tutup</button>
+      <div class="flex gap-2">${i>0?`<button onclick="showGuide(${i-1})" class="px-4 py-2 rounded-xl border text-xs font-bold">← Kembali</button>`:''}
+      ${last?`<button onclick="closeModal()" class="px-5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Mulai Belajar ✓</button>`:`<button onclick="showGuide(${i+1})" class="px-5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Lanjut →</button>`}</div>
+    </div></div></div>`;
+}
+function closeModal(){ $('#modal').innerHTML=''; }
+
+/* ---------- BERANDA SISWA ---------- */
+function pgHome(){
+  const u=U(), st=steps(u), nxt=nextStep(u), pre=qres(u,'pre'), post=qres(u,'post'), ng=nGain(u);
+  return `
+  <section class="rounded-3xl bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-700 text-white p-6 sm:p-8 shadow-lg space-y-3">
+    <div class="text-xs font-semibold text-blue-100">Halo, ${esc(u.name)} 👋</div>
+    <h2 class="text-2xl sm:text-3xl font-extrabold">${nxt?'Langkah berikutnya untukmu':'Selamat! Semua langkah selesai 🎉'}</h2>
+    ${nxt?`<div class="bg-white/15 rounded-2xl p-4 flex items-center justify-between gap-3 flex-wrap">
+      <div><div class="text-lg font-bold">${nxt.ikon} ${nxt.t}</div><div class="text-sm text-blue-100">${nxt.d}</div></div>
+      <button onclick="go('${nxt.v.replace('quiz:','')}')" class="px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold text-sm rounded-xl shadow">Klik di sini untuk mulai →</button></div>`
+    :`<p class="text-sm text-blue-100">Lihat rapor dan skor N-Gain kamu di menu Rapor.</p>`}
+  </section>
+  ${card(head('Alur Belajar','Urutan yang disarankan','Kerjakan dari atas ke bawah. Kamu tetap boleh membuka menu lain kapan saja.')+
+   `<ol class="space-y-2">${st.map((s,i)=>`<li class="flex items-center gap-3 p-3 rounded-2xl border ${s.done?'bg-emerald-50 border-emerald-200':(nxt&&nxt.v===s.v?'bg-blue-50 border-blue-300':'bg-slate-50 border-slate-200')}">
+      <span class="w-8 h-8 rounded-full flex items-center justify-center text-sm font-black ${s.done?'bg-emerald-500 text-white':'bg-white border text-slate-500'}">${s.done?'✓':i+1}</span>
+      <div class="flex-1"><div class="font-bold text-sm">${s.ikon} ${s.t}</div><div class="text-xs text-slate-500">${s.d}</div></div>
+      <button onclick="go('${s.v.replace('quiz:','')}')" class="px-3 py-1.5 text-xs font-bold rounded-lg border bg-white hover:bg-slate-50">${s.done?'Buka lagi':'Buka'}</button></li>`).join('')}</ol>`)}
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    ${[['Pretest',pre?pre.score:'-'],['Post-Test',post?post.score:'-'],['N-Gain',ng&&ng.v!=null?ng.v.toFixed(2):'-'],['Progres',progress(u)+'%']].map(([a,b])=>`<div class="p-4 bg-white border rounded-2xl"><div class="text-[11px] font-bold text-slate-400 uppercase">${a}</div><div class="text-2xl font-black text-slate-800">${b}</div></div>`).join('')}
+  </div>`;
+}
+
+/* ---------- KUIS ---------- */
+function pgQuiz(id){
+  const u=U(), m=QUIZ_META[id], r=qres(u,id), qs=activeQs(id);
+  if(r) return pgQuizResult(id);
+  const extra = id==='post' && !qres(u,'pre') ? `<div class="warn p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">⚠️ Kamu belum mengerjakan Pretest, sehingga N-Gain tidak dapat dihitung.</div>`:'';
+  return card(head(m.mode==='instant'?'Asesmen Formatif':'Asesmen',m.judul,m.desc)+extra+`
+   <div class="grid sm:grid-cols-3 gap-3 my-4 text-sm">
+    <div class="p-3 bg-slate-50 rounded-xl border"><b>${qs.length}</b> soal</div>
+    <div class="p-3 bg-slate-50 rounded-xl border"><b>${CONFIG.menit[id]}</b> menit</div>
+    <div class="p-3 bg-slate-50 rounded-xl border">${m.mode==='instant'?'Pembahasan langsung':'Pembahasan di akhir'}</div></div>
+   <p class="text-xs text-slate-500 mb-4">Waktu berjalan mundur otomatis. Jawaban dikumpulkan otomatis saat waktu habis. Nilai tidak dapat diulang sendiri; hubungi guru jika perlu remedial.</p>
+   <button onclick="startQuiz('${id}')" class="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">Mulai ${m.judul} →</button>`);
+}
+function startQuiz(id){
+  const qs=activeQs(id);
+  Q={id, qs, idx:0, ans:new Array(qs.length).fill(null), locked:new Array(qs.length).fill(false), end:Date.now()+CONFIG.menit[id]*60000};
+  view='quiz'; render();
+}
+function pgQuizRun(){
+  if(!Q) return '';
+  const m=QUIZ_META[Q.id], q=Q.qs[Q.idx], inst=m.mode==='instant', locked=Q.locked[Q.idx];
+  const opts=q.opts.map((o,i)=>{
+    let cls='border-slate-200 hover:border-blue-400 hover:bg-blue-50';
+    if(Q.ans[Q.idx]===i) cls='border-blue-600 bg-blue-50';
+    if(inst&&locked){ if(i===q.ans) cls='border-emerald-500 bg-emerald-50'; else if(Q.ans[Q.idx]===i) cls='border-rose-500 bg-rose-50'; else cls='border-slate-200 opacity-70'; }
+    return `<button ${inst&&locked?'disabled':''} onclick="pick(${i})" class="w-full text-left px-4 py-3 border-2 rounded-xl text-sm flex gap-3 items-start transition ${cls}"><b>${String.fromCharCode(65+i)}.</b><span>${o}</span></button>`;
+  }).join('');
+  const nav=Q.qs.map((_,i)=>`<button onclick="qgo(${i})" class="w-9 h-9 rounded-lg text-xs font-bold border ${i===Q.idx?'bg-blue-600 text-white border-blue-600':Q.ans[i]!=null?'bg-emerald-100 border-emerald-300 text-emerald-800':'bg-white'}">${i+1}</button>`).join('');
+  const last=Q.idx===Q.qs.length-1;
+  return card(`<div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3 mb-4">
+    <div><div class="text-xs font-bold text-blue-600 uppercase">${m.judul}</div><div class="font-bold">Soal ${Q.idx+1} dari ${Q.qs.length}</div></div>
+    <div class="px-4 py-2 rounded-2xl bg-blue-50 border border-blue-200 text-blue-700 font-mono font-extrabold text-lg">⏱️ <span id="qTimer">--:--</span></div></div>
+   <div class="grid lg:grid-cols-4 gap-6"><div class="lg:col-span-3 space-y-4">
+     <p class="text-base leading-relaxed">${q.q}</p>
+     <div class="space-y-2">${opts}</div>
+     ${inst&&locked?`<div class="p-4 rounded-xl ${Q.ans[Q.idx]===q.ans?'bg-emerald-50 border border-emerald-200':'bg-amber-50 border border-amber-200'} text-sm"><b>${Q.ans[Q.idx]===q.ans?'✅ Benar!':'❌ Belum tepat.'}</b> Pembahasan: ${q.why}</div>`:''}
+     <div class="flex justify-between pt-3 border-t">
+       <button onclick="qgo(${Q.idx-1})" ${Q.idx===0?'disabled':''} class="px-4 py-2 border rounded-xl text-xs font-semibold disabled:opacity-40">← Sebelumnya</button>
+       ${inst&&!locked?`<button onclick="checkAns()" ${Q.ans[Q.idx]==null?'disabled':''} class="px-5 py-2 bg-teal-600 text-white rounded-xl text-xs font-bold disabled:opacity-40">Periksa Jawaban</button>`:''}
+       ${last?`<button onclick="finishQuiz()" class="px-5 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold">Kumpulkan ✓</button>`:`<button onclick="qgo(${Q.idx+1})" class="px-5 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">Berikutnya →</button>`}
+     </div></div>
+     <div class="border-t lg:border-t-0 lg:border-l lg:pl-5 space-y-2"><div class="text-xs font-bold uppercase text-slate-500">Navigasi Soal</div><div class="flex flex-wrap gap-1.5">${nav}</div></div></div>`);
+}
+function pick(i){ if(!Q) return; if(Q.locked[Q.idx]) return; Q.ans[Q.idx]=i; rerenderQuiz(); }
+function checkAns(){ Q.locked[Q.idx]=true; rerenderQuiz(); }
+function qgo(i){ if(i<0||i>=Q.qs.length) return; Q.idx=i; rerenderQuiz(); }
+function rerenderQuiz(){ $('#main').innerHTML=pgQuizRun(); typeset(); startTimerUI(); }
+function startTimerUI(){
+  if(timerH) clearInterval(timerH);
+  const tick=()=>{ if(!Q) return; const left=Math.max(0,Math.round((Q.end-Date.now())/1000)); const el=$('#qTimer');
+    if(el) el.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
+    if(left<=0){ clearInterval(timerH); timerH=null; toast('Waktu habis, jawaban dikumpulkan otomatis'); finishQuiz(true); } };
+  tick(); timerH=setInterval(tick,500);
+}
+function finishQuiz(auto){
+  if(!Q) return;
+  if(!auto){ const un=Q.ans.filter(a=>a==null).length; if(un>0 && !confirm(`Masih ada ${un} soal belum dijawab. Tetap kumpulkan?`)) return; }
+  const u=U(), id=Q.id; let ok=0;
+  Q.qs.forEach((q,i)=>{ if(Q.ans[i]===q.ans) ok++; });
+  const score=Math.round(ok/Q.qs.length*100);
+  u.quiz[id]={done:true, score, ok, total:Q.qs.length, ans:Q.ans.slice(), at:Date.now()};
+  save(); clearTimers(); Q=null; view=id; render(); toast('Jawaban terkumpul. Skor: '+score);
+}
+function pgQuizResult(id){
+  const u=U(), r=qres(u,id), qs=activeQs(id), m=QUIZ_META[id];
+  let extra='';
+  if(id==='diag'){
+    const weak={}; qs.forEach((q,i)=>{ if(r.ans[i]!==q.ans) weak[q.topic]=true; });
+    const w=Object.keys(weak);
+    extra = w.length? `<div class="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-2"><b>🩺 Hasil diagnosis:</b> topik prasyarat yang perlu treatment: ${w.map(t=>`<span class="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-xs font-bold">${PREREQ[t].judul}</span>`).join(' ')}
+      <div><button onclick="go('apers')" class="mt-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl">Mulai Treatment di Apersepsi →</button></div></div>`
+     : `<div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-sm">✅ Semua prasyarat sudah kuat. Kamu tetap boleh melihat Apersepsi sebagai pengingat sebelum Pretest.</div>`;
+  }
+  if(id==='post'){ const g=nGain(u); extra=`<div class="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-sm">N-Gain: <b>${g&&g.v!=null?g.v.toFixed(2)+' ('+g.k+')':'belum dapat dihitung (butuh Pretest)'}</b></div>`; }
+  const rev=qs.map((q,i)=>{ const a=r.ans[i], ok=a===q.ans; return `<div class="p-4 rounded-2xl border ${ok?'border-emerald-200 bg-emerald-50/50':'border-rose-200 bg-rose-50/50'} space-y-1 text-sm">
+    <div class="font-bold">${i+1}. ${q.q}</div>
+    <div>Jawabanmu: ${a==null?'<i>kosong</i>':q.opts[a]} ${ok?'✅':'❌'}</div>
+    ${ok?'':`<div>Jawaban benar: <b>${q.opts[q.ans]}</b></div>`}
+    <div class="text-slate-600">💡 Pembahasan: ${q.why}</div></div>`; }).join('');
+  return card(head('Hasil',m.judul,'Dikerjakan '+fmtTime(r.at))+`
+   <div class="flex items-center gap-5 flex-wrap mb-4"><div class="text-5xl font-black ${r.score>=CONFIG.kkm?'text-emerald-600':'text-amber-600'}">${r.score}</div>
+   <div class="text-sm text-slate-600">${r.ok} dari ${r.total} soal benar<br>${r.score>=CONFIG.kkm?'Tuntas 🎉':'Belum mencapai '+CONFIG.kkm+' — pelajari pembahasan di bawah'}</div></div>
+   ${extra}<h3 class="font-bold mt-5 mb-2">Pembahasan Soal</h3><div class="space-y-3">${rev}</div>`);
+}
+
+/* ---------- APERSEPSI ---------- */
+function pgApers(){
+  const u=U(), d=qres(u,'diag'); const weak={};
+  if(d) activeQs('diag').forEach((q,i)=>{ if(d.ans[i]!==q.ans) weak[q.topic]=true; });
+  const cards=Object.entries(PREREQ).map(([k,p])=>{
+    const st=u.apers[k]; // 'ingat' | 'belum'
+    return `<div class="p-5 border rounded-2xl ${weak[k]?'border-amber-300 bg-amber-50/40':'bg-white'} space-y-3">
+     <div class="flex items-center justify-between gap-2"><h3 class="font-bold">${p.ikon} ${p.judul}</h3>${weak[k]?'<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">Perlu treatment (hasil diagnostik)</span>':''}</div>
+     <p class="text-sm">${p.tanya}</p>
+     <div class="flex gap-2"><button onclick="setApers('${k}','ingat')" class="px-3 py-1.5 text-xs font-bold rounded-lg border ${st==='ingat'?'bg-emerald-600 text-white':'bg-white'}">✔ Masih ingat</button>
+       <button onclick="setApers('${k}','belum')" class="px-3 py-1.5 text-xs font-bold rounded-lg border ${st==='belum'?'bg-rose-600 text-white':'bg-white'}">✖ Belum ingat</button></div>
+     ${(st==='belum'||weak[k]||st==='ingat'&&false)?`<div class="prose-lms text-sm">${p.ulas}
+        <div class="mt-2 p-3 bg-white border rounded-xl"><div class="font-semibold mb-2">Cek cepat: ${p.cek.q}</div>
+        <div class="flex flex-wrap gap-2">${p.cek.opts.map((o,i)=>`<button onclick="chkAp('${k}',${i},this)" class="px-3 py-1.5 border rounded-lg text-xs">${o}</button>`).join('')}</div>
+        <div id="ap_fb_${k}" class="text-xs mt-2"></div></div></div>`:''}
+    </div>`; }).join('');
+  return card(head('Langkah 2','Apersepsi: Ingat Kembali Materi Prasyarat','Turunan dibangun dari limit, gradien, fungsi, dan aljabar. Jawab jujur “masih ingat” atau “belum”; materi pengingat akan muncul jika belum.')+
+   (!d?`<div class="p-3 mb-4 rounded-xl bg-amber-50 border border-amber-200 text-xs">Saran: kerjakan <button class="underline font-bold" onclick="go('diag')">Tes Diagnostik</button> dulu agar topik yang lemah ditandai otomatis.</div>`:'')+
+   `<div class="grid md:grid-cols-2 gap-4">${cards}</div>
+   <div class="mt-5 flex justify-end"><button onclick="finishApers()" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold">Selesai Apersepsi, lanjut Pretest →</button></div>`);
+}
+function setApers(k,v){ U().apers[k]=v; save(); render(); }
+function chkAp(k,i,btn){ const c=PREREQ[k].cek; const fb=$('#ap_fb_'+k); fb.innerHTML=i===c.ans?`<span class="text-emerald-700 font-bold">✅ Benar!</span> ${c.why}`:`<span class="text-rose-700 font-bold">❌ Belum tepat.</span> ${c.why}`; typeset(); }
+function finishApers(){ const u=U(); u.apersDone=true; save(); toast('Apersepsi selesai'); go('pre'); }
+
+/* ---------- MATERI ---------- */
+let curCh = null;
+function pgMateri(){
+  const u=U?U():null, list=activeChapters(); if(!curCh||!list.find(c=>c.id===curCh)) curCh=list[0].id;
+  const c=list.find(x=>x.id===curCh); const i=list.indexOf(c);
+  if(u){ u.chapters[c.id]=true; save(); }
+  const tabs=list.map(x=>`<button onclick="curCh='${x.id}';render()" class="shrink-0 px-3 py-2 rounded-xl text-xs font-bold border ${x.id===curCh?'bg-blue-600 text-white border-blue-600':(u&&u.chapters[x.id]?'bg-emerald-50 border-emerald-300 text-emerald-800':'bg-white')}">${(u&&u.chapters[x.id]&&x.id!==curCh)?'✓ ':''}${x.judul}</button>`).join('');
+  const extras=db.extraMaterials.map(m=>`<div class="p-4 border rounded-2xl bg-indigo-50/40"><div class="text-[10px] font-bold text-indigo-700 uppercase">Tambahan dari Guru • ${esc(m.cat)}</div><div class="font-bold">${esc(m.title)}</div><p class="text-sm whitespace-pre-wrap mt-1">${esc(m.content)}</p>${m.link?`<a class="text-xs text-blue-600 underline" target="_blank" rel="noopener" href="${esc(m.link)}">Buka tautan</a>`:''}</div>`).join('');
+  return card(head('Buku Ajar Digital','Materi Inti Turunan','Baca berurutan. Bab bertanda ✓ sudah pernah dibuka.')+
+   `<div class="flex gap-2 overflow-x-auto pb-2 mb-4">${tabs}</div>
+   <article class="prose-lms text-sm sm:text-base">${c.isi}</article>
+   <div class="flex justify-between mt-6 pt-4 border-t">
+     <button ${i===0?'disabled':''} onclick="curCh='${(list[i-1]||{}).id}';render()" class="px-4 py-2 border rounded-xl text-xs font-semibold disabled:opacity-40">← Bab sebelumnya</button>
+     ${i<list.length-1?`<button onclick="curCh='${list[i+1].id}';render()" class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">Bab berikutnya →</button>`:`<button onclick="go('anim')" class="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold">Lanjut ke Animasi →</button>`}
+   </div>`)+(extras?card(head('Materi Tambahan','Catatan & Pengayaan dari Guru')+`<div class="space-y-3">${extras}</div>`):'');
+}
+
+/* ---------- ANIMASI LIMIT → TURUNAN ---------- */
+let animTab='sec';
+function pgAnim(){
+  const u=U(); if(u && !u.animSeen){ u.animSeen=true; save(); }
+  return card(head('Konsep Turunan','Animasi: dari Limit ke Turunan','Perhatikan: saat selang $h$ makin kecil, garis potong mendekati garis singgung dan laju rata-rata mendekati laju sesaat.')+
+  `<div class="flex gap-2 mb-4"><button onclick="animTab='sec';render()" class="px-4 py-2 rounded-xl text-xs font-bold border ${animTab==='sec'?'bg-blue-600 text-white':'bg-white'}">📈 Garis Potong → Singgung</button>
+     <button onclick="animTab='tank';render()" class="px-4 py-2 rounded-xl text-xs font-bold border ${animTab==='tank'?'bg-blue-600 text-white':'bg-white'}">💧 Debit Air (laju sesaat)</button></div>`+
+  (animTab==='sec'?`
+   <div class="grid lg:grid-cols-3 gap-4"><div class="lg:col-span-2"><canvas id="cv1" height="340"></canvas></div>
+    <div class="space-y-3 text-sm">
+      <div class="p-3 rounded-xl border bg-slate-50">Fungsi: $f(x)=x^2$</div>
+      <div><label class="text-xs font-bold">Titik $x_0$ = <span id="x0v">1.0</span></label><input id="x0" type="range" min="-2" max="4" step="0.1" value="1" class="w-full accent-blue-600"></div>
+      <div><label class="text-xs font-bold">Selang $h$ = <span id="hv">2.00</span></label><input id="hh" type="range" min="0.01" max="2.5" step="0.01" value="2" class="w-full accent-purple-600"></div>
+      <div class="flex gap-2"><button id="playBtn" class="px-4 py-2 bg-purple-600 text-white rounded-xl text-xs font-bold">▶ Putar animasi $h\\to0$</button></div>
+      <div class="p-3 rounded-xl border bg-purple-50">Gradien garis potong:<br><b id="secm" class="font-mono">-</b></div>
+      <div class="p-3 rounded-xl border bg-blue-50">Gradien garis singgung $f'(x_0)=2x_0$:<br><b id="tanm" class="font-mono">-</b></div>
+      <div class="p-3 rounded-xl border bg-amber-50 text-xs">Selisih gradien |potong − singgung|:<br><b id="difm" class="font-mono">-</b></div>
+      <p class="text-[11px] text-slate-400">Skala sumbu menyesuaikan otomatis supaya titik P dan Q selalu terlihat di layar.</p>
+      <p class="text-xs text-slate-500">Selisih keduanya mengecil seiring $h\\to0$. Itulah arti $f'(x_0)=\\lim_{h\\to0}\\dfrac{f(x_0+h)-f(x_0)}{h}$.</p>
+    </div></div>`:`
+   <div class="grid lg:grid-cols-3 gap-4"><div class="lg:col-span-2"><canvas id="cv2" height="340"></canvas></div>
+    <div class="space-y-3 text-sm">
+      <div class="p-3 rounded-xl border bg-slate-50">Volume air $V(t)=\\tfrac12t^2$ liter, $t$ dalam detik. Debit sesaat $V'(t)=t$ L/s.</div>
+      <div><label class="text-xs font-bold">Waktu $t$ = <span id="tv">4.0</span> s</label><input id="tt" type="range" min="0.5" max="9" step="0.1" value="4" class="w-full accent-blue-600"></div>
+      <div><label class="text-xs font-bold">Selang $\\Delta t$ = <span id="dtv">3.00</span> s</label><input id="dtt" type="range" min="0.01" max="4" step="0.01" value="3" class="w-full accent-purple-600"></div>
+      <button id="playBtn2" class="px-4 py-2 bg-purple-600 text-white rounded-xl text-xs font-bold">▶ Putar $\\Delta t\\to0$</button>
+      <div class="p-3 rounded-xl border bg-purple-50">Debit rata-rata pada $[t,t+\\Delta t]$:<br><b id="avgd" class="font-mono">-</b></div>
+      <div class="p-3 rounded-xl border bg-blue-50">Debit sesaat $V'(t)=t$:<br><b id="insd" class="font-mono">-</b></div>
+    </div></div>`)+
+  `<div class="mt-5 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-sm"><b>🤔 Refleksi:</b> Dengan kata-katamu sendiri, apa hubungan antara limit dan turunan? Tuliskan dan tanyakan di <button class="underline font-bold" onclick="go('forum')">Forum Diskusi</button> jika masih bingung.</div>`);
+}
+function setupCanvas(id){ const c=$('#'+id); const dpr=window.devicePixelRatio||1; const w=c.clientWidth, h=+c.getAttribute('height'); c.width=w*dpr; c.height=h*dpr; c.style.height=h+'px'; const g=c.getContext('2d'); g.scale(dpr,dpr); return {g,w,h,c}; }
+function initAnim(){ animTab==='sec'?initSec():initTank(); }
+/* ---- alat gambar bersama: sumbu berlabel yang selalu tampak, label yang tidak keluar kanvas ---- */
+const nz=v=>Math.max(-1e5,Math.min(1e5,v));
+function niceStep(span,target){ const raw=span/target, p=Math.pow(10,Math.floor(Math.log10(raw))), n=raw/p; return (n<1.5?1:n<3.5?2:n<7.5?5:10)*p; }
+const fmtTick=v=>String(parseFloat(v.toFixed(6)));
+function drawAxes(g,w,h,X,Y,xr,yr){
+  const sx=niceStep(xr[1]-xr[0],w<420?6:10), sy=niceStep(yr[1]-yr[0],h<260?5:7);
+  const ax=Math.max(2,Math.min(w-2,X(0))), ay=Math.max(2,Math.min(h-2,Y(0)));   // sumbu menempel di tepi jika titik 0 di luar layar
+  g.lineWidth=1; g.strokeStyle='#e2e8f0';
+  for(let i=Math.ceil(xr[0]/sx);i*sx<=xr[1]+1e-9;i++){ const x=X(i*sx); g.beginPath(); g.moveTo(x,0); g.lineTo(x,h); g.stroke(); }
+  for(let j=Math.ceil(yr[0]/sy);j*sy<=yr[1]+1e-9;j++){ const y=Y(j*sy); g.beginPath(); g.moveTo(0,y); g.lineTo(w,y); g.stroke(); }
+  g.strokeStyle='#64748b'; g.lineWidth=1.3; g.beginPath(); g.moveTo(0,ay); g.lineTo(w,ay); g.moveTo(ax,0); g.lineTo(ax,h); g.stroke();
+  g.fillStyle='#64748b'; g.font='10px sans-serif'; g.textAlign='center';
+  const ly=ay>h-16?ay-5:ay+12;
+  for(let i=Math.ceil(xr[0]/sx);i*sx<=xr[1]+1e-9;i++) if(i!==0) g.fillText(fmtTick(i*sx),X(i*sx),ly);
+  const right=ax>w-34; g.textAlign=right?'right':'left'; const lx=right?ax-4:ax+4;
+  for(let j=Math.ceil(yr[0]/sy);j*sy<=yr[1]+1e-9;j++) if(j!==0) g.fillText(fmtTick(j*sy),lx,Y(j*sy)-2);
+  g.textAlign='right'; g.fillText('x',w-4,ay>14?ay-4:ay+12); g.textAlign=right?'right':'left'; g.fillText('y',right?ax-4:ax+4,12); g.textAlign='left';
+}
+function tagAt(g,w,h,x,y,txt,color,dx,dy){ g.font='bold 11px sans-serif'; const tw=g.measureText(txt).width;
+  const tx=Math.max(4,Math.min(w-tw-4,x+dx)), ty=Math.max(14,Math.min(h-5,y+dy));
+  g.fillStyle='rgba(255,255,255,.88)'; g.fillRect(tx-2,ty-11,tw+4,15); g.fillStyle=color; g.fillText(txt,tx,ty); }
+function initSec(){
+  const f=x=>x*x; let playing=false, tok=++animTok;
+  const draw=()=>{
+    const {g,w,h}=setupCanvas('cv1'); const x0=+$('#x0').value, hh=+$('#hh').value, x1=x0+hh, y0=f(x0), y1=f(x1);
+    $('#x0v').textContent=x0.toFixed(1); $('#hv').textContent=hh.toFixed(2);
+    // Skala menyesuaikan: P dan Q (dan kurva sampai x=7) selalu masuk layar
+    const xr=[-2.5,7], top=Math.max(9,y0,y1)*1.18, yr=[-top*0.1,top];
+    const X=x=>(x-xr[0])/(xr[1]-xr[0])*w, Y=y=>h-(y-yr[0])/(yr[1]-yr[0])*h;
+    g.clearRect(0,0,w,h); drawAxes(g,w,h,X,Y,xr,yr);
+    g.strokeStyle='#1d4ed8'; g.lineWidth=2.5; g.beginPath(); for(let x=xr[0];x<=xr[1]+1e-9;x+=.05){ x===xr[0]?g.moveTo(X(x),nz(Y(f(x)))):g.lineTo(X(x),nz(Y(f(x)))); } g.stroke();
+    const m=(y1-y0)/hh, t=2*x0;
+    g.strokeStyle='#94a3b8'; g.lineWidth=1.3; g.setLineDash([3,3]); g.beginPath(); g.moveTo(X(x0),Y(y0)); g.lineTo(X(x1),Y(y0)); g.lineTo(X(x1),Y(y1)); g.stroke(); g.setLineDash([]);
+    g.strokeStyle='#16a34a'; g.lineWidth=2; g.setLineDash([6,4]); g.beginPath(); g.moveTo(0,nz(Y(y0+t*(xr[0]-x0)))); g.lineTo(w,nz(Y(y0+t*(xr[1]-x0)))); g.stroke(); g.setLineDash([]);
+    g.strokeStyle='#9333ea'; g.lineWidth=2.5; g.beginPath(); g.moveTo(0,nz(Y(y0+m*(xr[0]-x0)))); g.lineTo(w,nz(Y(y0+m*(xr[1]-x0)))); g.stroke();
+    [[x0,y0,'#16a34a'],[x1,y1,'#9333ea']].forEach(([a,b,c])=>{ g.fillStyle=c; g.beginPath(); g.arc(X(a),Y(b),5.5,0,7); g.fill(); });
+    g.textAlign='left';
+    tagAt(g,w,h,X(x0),Y(y0),`P(${x0.toFixed(1)}; ${y0.toFixed(2)})`,'#15803d',8,18);
+    tagAt(g,w,h,X(x1),Y(y1),`Q(${x1.toFixed(2)}; ${y1.toFixed(2)})`,'#7e22ce',-110,-10);
+    if(hh>0.25) tagAt(g,w,h,(X(x0)+X(x1))/2-4,Y(y0),'h','#475569',0,-5);
+    g.fillStyle='#475569'; g.font='12px sans-serif'; g.fillText('hijau putus-putus: garis singgung • ungu: garis potong',10,16);
+    $('#secm').textContent=m.toFixed(4)+'  (= 2x₀ + h)'; $('#tanm').textContent=t.toFixed(4); $('#difm').textContent=Math.abs(m-t).toFixed(4)+'  (= h)';
+  };
+  $('#x0').oninput=draw; $('#hh').oninput=()=>{ if(playing) playing=false; draw(); };
+  $('#playBtn').onclick=()=>{ playing=true; let hv=2.5; const step=()=>{ if(!playing||tok!==animTok) return; hv=Math.max(0.01,hv*0.965); $('#hh').value=hv; draw(); if(hv>0.0101) requestAnimationFrame(step); else playing=false; }; step(); };
+  draw();
+}
+function initTank(){
+  const V=t=>0.5*t*t; let playing=false, tok=++animTok;
+  const draw=()=>{
+    const {g,w,h}=setupCanvas('cv2'); const t=+$('#tt').value, dt=+$('#dtt').value;
+    $('#tv').textContent=t.toFixed(1); $('#dtv').textContent=dt.toFixed(2);
+    g.clearRect(0,0,w,h);
+    const nar=w<520, tx=nar?10:40, tw=nar?64:150, ty=30, th=270, vmax=V(13), fill=Math.min(1,V(t)/vmax);   // tata letak mengecil di layar sempit
+    g.fillStyle='#38bdf8'; g.fillRect(tx,ty+th*(1-fill),tw,th*fill);
+    g.strokeStyle='#334155'; g.lineWidth=3; g.strokeRect(tx,ty,tw,th);
+    g.fillStyle='#0f172a'; g.font='bold 12px sans-serif'; g.textAlign='left'; g.fillText('V = '+V(t).toFixed(2)+' L',tx,ty+th+20);
+    g.fillStyle='#0ea5e9'; g.fillRect(tx+tw/2-4,0,8,Math.max(ty,ty+th*(1-fill)));
+    const gx=tx+tw+(nar?36:52), gw=w-gx-(nar?16:24), gy=30, gh=th; const X=x=>gx+x/13*gw, Y=y=>gy+gh-y/vmax*gh;
+    g.lineWidth=1; g.font='10px sans-serif'; g.fillStyle='#64748b';
+    for(let i=0;i<=12;i+=2){ g.strokeStyle='#e2e8f0'; g.beginPath(); g.moveTo(X(i),gy); g.lineTo(X(i),gy+gh); g.stroke(); g.textAlign='center'; g.fillText(i,X(i),gy+gh+13); }
+    for(let v=0;v<=80;v+=20){ g.strokeStyle='#e2e8f0'; g.beginPath(); g.moveTo(gx,Y(v)); g.lineTo(gx+gw,Y(v)); g.stroke(); g.textAlign='right'; g.fillText(v,gx-4,Y(v)+3); }
+    g.strokeStyle='#64748b'; g.lineWidth=1.3; g.beginPath(); g.moveTo(gx,gy); g.lineTo(gx,gy+gh); g.lineTo(gx+gw,gy+gh); g.stroke();
+    g.textAlign='right'; g.fillText('t (s)',gx+gw,gy+gh+26);
+    g.strokeStyle='#1d4ed8'; g.lineWidth=2.5; g.beginPath(); for(let x=0;x<=13;x+=.1){ x===0?g.moveTo(X(x),Y(V(x))):g.lineTo(X(x),Y(V(x))); } g.stroke();
+    const m=(V(t+dt)-V(t))/dt, ins=t;
+    const seg=(slope,col,dash)=>{ g.save(); g.beginPath(); g.rect(gx,gy-4,gw+8,gh+8); g.clip(); g.strokeStyle=col; g.lineWidth=2; g.setLineDash(dash); g.beginPath(); g.moveTo(X(0),Y(V(t)-slope*t)); g.lineTo(X(13),Y(V(t)+slope*(13-t))); g.stroke(); g.restore(); };
+    seg(m,'#9333ea',[]); seg(ins,'#16a34a',[6,4]);
+    g.fillStyle='#16a34a'; g.beginPath(); g.arc(X(t),Y(V(t)),5,0,7); g.fill(); g.fillStyle='#9333ea'; g.beginPath(); g.arc(X(t+dt),Y(V(t+dt)),5,0,7); g.fill();
+    g.textAlign='left'; g.fillStyle='#475569'; g.font='12px sans-serif'; g.fillText(nar?'V(t): ungu rata-rata, hijau sesaat':'Grafik V(t)  (ungu: debit rata-rata, hijau: debit sesaat)',gx-(nar?30:0),16);
+    $('#avgd').textContent=m.toFixed(4)+' L/s'; $('#insd').textContent=ins.toFixed(4)+' L/s';
+  };
+  $('#tt').oninput=draw; $('#dtt').oninput=()=>{playing=false;draw();};
+  $('#playBtn2').onclick=()=>{ playing=true; let d=4; const step=()=>{ if(!playing||tok!==animTok) return; d=Math.max(0.01,d*0.965); $('#dtt').value=d; draw(); if(d>0.0101) requestAnimationFrame(step); else playing=false; }; step(); };
+  draw();
+}
+
+/* ---------- EKSPLORASI GRAFIK ---------- */
+let GF = {expr:'x^3 - 3*x', R:6};
+function pgGraf(){
+  return card(head('Laboratorium Virtual','Eksplorasi Grafik & Garis Singgung','Ketik fungsi apa saja (gunakan x, ^, *, sin(x), cos(x), sqrt(x), exp(x), ln(x)). Geser titik untuk melihat gradien, kecekungan, dan titik stasioner.')+`
+  <div class="flex flex-wrap gap-2 items-center mb-2"><span class="font-mono font-bold text-indigo-700">f(x) =</span>
+   <input id="fx" value="${esc(GF.expr)}" class="flex-1 min-w-[200px] px-3 py-2 border rounded-xl font-mono text-sm">
+   <button onclick="applyFx()" class="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold">Terapkan</button></div>
+  <div id="fxerr" class="text-xs text-rose-600 min-h-[16px]"></div>
+  <div class="flex flex-wrap gap-2 text-xs mb-4">${['x^3 + 3*x^2 - 9*x + 3','x^3 - 3*x','x^2 - 4*x + 3','-x^2 + 6*x - 5','x^4 - 4*x^2','sin(x)','5'].map(p=>`<button onclick="GF.expr='${p}';render()" class="px-2.5 py-1 border rounded-lg bg-white hover:bg-slate-50 font-mono">${p}</button>`).join('')}</div>
+  <div class="grid lg:grid-cols-3 gap-4"><div class="lg:col-span-2"><canvas id="cv3" height="380"></canvas></div>
+  <div class="space-y-2 text-sm">
+   <div><label class="text-xs font-bold">Rentang sumbu $x$: ±<span id="grv">6</span></label><input id="gr" type="range" min="1" max="15" step="1" value="${GF.R||6}" class="w-full accent-slate-600"></div>
+   <div><label class="text-xs font-bold">Titik $x_1$ = <span id="gx1">0.00</span></label><input id="gs" type="range" min="-6" max="6" step="0.05" value="1" class="w-full accent-blue-600"></div>
+   <label class="flex items-center gap-2 text-xs font-bold"><input id="gsecOn" type="checkbox" class="accent-purple-600"> Tampilkan garis potong (ungu)</label>
+   <div><label class="text-xs font-bold">Selang $h$ = <span id="ghv">1.00</span></label><input id="gh" type="range" min="0.01" max="3" step="0.01" value="1" class="w-full accent-purple-600"></div>
+   <div class="p-2.5 rounded-xl border bg-purple-50 text-xs">Gradien garis potong $\dfrac{f(x_1+h)-f(x_1)}{h}$: <b id="gsm" class="font-mono">-</b></div>
+   <div class="p-2.5 rounded-xl border bg-slate-50 text-xs">Titik singgung: <b id="gpt" class="font-mono"></b></div>
+   <div class="p-2.5 rounded-xl border bg-blue-50 text-xs">Gradien $m=f'(x_1)$: <b id="gm" class="font-mono"></b></div>
+   <div class="p-2.5 rounded-xl border bg-purple-50 text-xs">$f''(x_1)$: <b id="gm2" class="font-mono"></b> <span id="gcc"></span></div>
+   <div class="p-2.5 rounded-xl border text-xs">Garis singgung: <b id="geq" class="font-mono"></b></div>
+   <div class="p-2.5 rounded-xl border bg-amber-50 text-xs">Titik stasioner ($f'=0$) di sekitar: <b id="gst" class="font-mono"></b></div></div></div>
+  <div class="mt-6 p-5 border rounded-2xl space-y-3"><h4 class="font-bold text-sm">Simulasi Optimasi: Pagar Kawat 40 m</h4>
+   <div class="grid lg:grid-cols-2 gap-3"><canvas id="cv4" height="220"></canvas><canvas id="cv5" height="220"></canvas></div>
+   <div class="flex justify-between text-xs font-bold"><span>Lebar taman $x$</span><span id="gwv" class="font-mono text-blue-700">10.0 m</span></div>
+   <input id="gw" type="range" min="1" max="19" step="0.1" value="10" class="w-full accent-blue-600"><div id="gnote" class="text-xs"></div></div>`);
+}
+function compileFx(src){
+  let e=src.replace(/\^/g,'**').replace(/\bln\b/g,'log').replace(/(\d)\s*(x|\(|sin|cos|tan|sqrt|exp|log)/g,'$1*$2').replace(/\)\s*(x|\(|\d)/g,')*$1').replace(/\bx\s*(\(|sin|cos)/g,'x*$1');
+  if(!/^[0-9a-zA-Z+\-*\/().,\s]*$/.test(e)) throw new Error('Karakter tidak diizinkan');
+  const fn=new Function('x','with(Math){return ('+e+');}'); const t=fn(1.3); if(typeof t!=='number') throw new Error('Bukan fungsi bernilai angka'); return fn;
+}
+function applyFx(){ GF.expr=$('#fx').value; try{ compileFx(GF.expr); render(); }catch(e){ $('#fxerr').textContent='Rumus tidak valid: '+e.message; } }
+function initGraf(){
+  let f; try{ f=compileFx(GF.expr); }catch(e){ $('#fxerr').textContent='Rumus tidak valid'; return; }
+  const d1=x=>(f(x+1e-4)-f(x-1e-4))/2e-4, d2=x=>(f(x+1e-3)-2*f(x)+f(x-1e-3))/1e-6;
+  const setR=()=>{ const R=GF.R||6, sl=$('#gs'); $('#grv').textContent=R; sl.min=-R; sl.max=R; if(+sl.value>R) sl.value=R; if(+sl.value<-R) sl.value=-R; };
+  const draw=()=>{
+    const {g,w,h}=setupCanvas('cv3'); const R=GF.R||6, x1=+$('#gs').value, hh=+$('#gh').value, sec=$('#gsecOn').checked;
+    $('#gx1').textContent=x1.toFixed(2); $('#ghv').textContent=hh.toFixed(2);
+    const x2=x1+hh, y1=f(x1), y2=f(x2), xr=[-R, Math.max(R, sec?x2+R*0.05:R)];
+    // Skala y otomatis: seluruh grafik + titik singgung (+ titik potong) selalu masuk layar
+    const ys=[]; for(let i=0;i<=500;i++){ const y=f(xr[0]+(xr[1]-xr[0])*i/500); if(isFinite(y)) ys.push(y); }
+    let lo=-5, hi=5;
+    if(ys.length){ ys.sort((a,b)=>a-b); lo=ys[0]; hi=ys[ys.length-1]; const q=p=>ys[Math.floor(p*(ys.length-1))], core=q(.95)-q(.05); if(core>0 && hi-lo>6*core){ lo=q(.03)-core*.5; hi=q(.97)+core*.5; } }
+    if(isFinite(y1)){ lo=Math.min(lo,y1); hi=Math.max(hi,y1); }
+    if(sec && isFinite(y2)){ lo=Math.min(lo,y2); hi=Math.max(hi,y2); }
+    if(hi-lo<2){ const c=(hi+lo)/2; lo=c-1; hi=c+1; } const pad=(hi-lo)*.12; lo-=pad; hi+=pad;
+    const X=x=>(x-xr[0])/(xr[1]-xr[0])*w, Y=y=>h-(y-lo)/(hi-lo)*h;
+    g.clearRect(0,0,w,h); drawAxes(g,w,h,X,Y,xr,[lo,hi]);
+    g.strokeStyle='#1d4ed8'; g.lineWidth=2.5; g.beginPath(); let st=false, py=null; const dx=(xr[1]-xr[0])/Math.max(300,w);
+    for(let x=xr[0];x<=xr[1]+1e-9;x+=dx){ const y=f(x); if(!isFinite(y)){st=false;py=null;continue;} const sy=Y(y); if(py!==null && Math.abs(sy-py)>2*h) st=false; st?g.lineTo(X(x),nz(sy)):g.moveTo(X(x),nz(sy)); st=true; py=sy; } g.stroke();
+    const sp=[]; const ds=(xr[1]-xr[0])/600; for(let x=xr[0];x<xr[1];x+=ds){ const a=d1(x),b=d1(x+ds); if(isFinite(a)&&isFinite(b)&&a*b<0&&Math.abs(a-b)<50){ const r=x+ds*Math.abs(a)/(Math.abs(a)+Math.abs(b)); sp.push(r); g.fillStyle='#f59e0b'; g.beginPath(); g.arc(X(r),Y(f(r)),5,0,7); g.fill(); } }
+    $('#gst').textContent=sp.length?sp.map(r=>`x≈${r.toFixed(2)}`).join(', '):`tidak ada pada [${-R}, ${xr[1].toFixed(0)}]`;
+    if(!isFinite(y1)){ ['gm','gm2','geq','gsm'].forEach(i=>$('#'+i).textContent='-'); $('#gcc').textContent=''; $('#gpt').textContent='f(x₁) tidak terdefinisi'; return; }
+    const m=d1(x1), c=d2(x1);
+    g.strokeStyle='#dc2626'; g.lineWidth=2; g.beginPath(); g.moveTo(0,nz(Y(y1+m*(xr[0]-x1)))); g.lineTo(w,nz(Y(y1+m*(xr[1]-x1)))); g.stroke();
+    if(sec && isFinite(y2)){ const ms=(y2-y1)/hh;
+      g.strokeStyle='#9333ea'; g.lineWidth=2.2; g.beginPath(); g.moveTo(0,nz(Y(y1+ms*(xr[0]-x1)))); g.lineTo(w,nz(Y(y1+ms*(xr[1]-x1)))); g.stroke();
+      g.fillStyle='#9333ea'; g.beginPath(); g.arc(X(x2),Y(y2),5.5,0,7); g.fill(); tagAt(g,w,h,X(x2),Y(y2),`Q(${x2.toFixed(2)}; ${y2.toFixed(2)})`,'#7e22ce',8,-10);
+      $('#gsm').textContent=ms.toFixed(4)+`  (selisih dengan f′: ${Math.abs(ms-m).toFixed(4)})`;
+    } else $('#gsm').textContent=sec?'f(x₁+h) tidak terdefinisi':'(aktifkan garis potong)';
+    g.fillStyle='#dc2626'; g.beginPath(); g.arc(X(x1),Y(y1),6,0,7); g.fill(); tagAt(g,w,h,X(x1),Y(y1),`P(${x1.toFixed(2)}; ${y1.toFixed(2)})`,'#b91c1c',8,18);
+    $('#gpt').textContent=`(${x1.toFixed(2)}, ${y1.toFixed(2)})`; $('#gm').textContent=m.toFixed(3);
+    $('#gm2').textContent=c.toFixed(3); $('#gcc').textContent=Math.abs(c)<0.01?'(≈ titik belok)':c>0?'cekung ke atas':'cekung ke bawah';
+    $('#geq').textContent=`y = ${m.toFixed(2)}x ${(y1-m*x1)>=0?'+':'-'} ${Math.abs(y1-m*x1).toFixed(2)}`;
+  };
+  $('#gs').oninput=draw; $('#gh').oninput=draw; $('#gsecOn').onchange=draw;
+  $('#gr').oninput=()=>{ GF.R=+$('#gr').value; setR(); draw(); };
+  setR(); draw();
+  const drawG=()=>{
+    const x=+$('#gw').value, p=20-x, A=x*p; $('#gwv').textContent=x.toFixed(1)+' m';
+    const a=setupCanvas('cv4'); a.g.clearRect(0,0,a.w,a.h); const sc=Math.min((a.w-40)/20,(a.h-40)/20)*0.95;
+    a.g.fillStyle='#dbeafe'; a.g.strokeStyle='#1d4ed8'; a.g.lineWidth=3; a.g.fillRect(20,20,p*sc,x*sc); a.g.strokeRect(20,20,p*sc,x*sc);
+    a.g.fillStyle='#0f172a'; a.g.font='bold 12px sans-serif'; a.g.fillText(`p=${p.toFixed(1)}  x=${x.toFixed(1)}  L=${A.toFixed(1)} m²`,24,a.h-8);
+    const b=setupCanvas('cv5'), X=v=>20+v/20*(b.w-40), Y=v=>b.h-20-v/100*(b.h-40);
+    b.g.strokeStyle='#94a3b8'; b.g.beginPath(); b.g.moveTo(20,b.h-20); b.g.lineTo(b.w-10,b.h-20); b.g.moveTo(20,10); b.g.lineTo(20,b.h-20); b.g.stroke();
+    b.g.strokeStyle='#1d4ed8'; b.g.lineWidth=2.5; b.g.beginPath(); for(let v=0;v<=20;v+=.1){ const y=v*(20-v); v===0?b.g.moveTo(X(v),Y(y)):b.g.lineTo(X(v),Y(y)); } b.g.stroke();
+    b.g.fillStyle='#dc2626'; b.g.beginPath(); b.g.arc(X(x),Y(A),6,0,7); b.g.fill(); b.g.fillStyle='#475569'; b.g.font='11px sans-serif'; b.g.fillText('A(x)=20x−x²  (puncak di x=10, A=100)',28,16);
+    $('#gnote').innerHTML=Math.abs(x-10)<0.15?'<span class="text-emerald-700 font-bold">🎯 Luas maksimum 100 m² tercapai di x = 10 (A\'=0).</span>':`Luas sekarang ${A.toFixed(1)} m². Gradien A'(x)=20−2x = ${(20-2*x).toFixed(1)} ${20-2*x>0?'(masih naik, geser ke kanan)':'(sudah turun, geser ke kiri)'}.`;
+  };
+  $('#gw').oninput=drawG; drawG();
+}
+
+/* ---------- TUGAS ---------- */
+const PF={};   // file yang sedang disiapkan siswa per tugas: {keep:[meta], add:[{id,name,type,size,data}]}
+const FM={};   // registri metadata file untuk tombol unduh
+const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+const fileIcon=t=>/^image\//.test(t)?'🖼️':/pdf/.test(t)?'📕':/word|document/.test(t)?'📘':/sheet|excel/.test(t)?'📗':/presentation|powerpoint/.test(t)?'📙':'📎';
+function getPF(tid,sub){ if(!PF[tid]) PF[tid]={keep:((sub&&sub.files)||[]).slice(),add:[]}; return PF[tid]; }
+function fileListHtml(tid){
+  const p=PF[tid]; if(!p) return '';
+  const row=(f,kind,i)=>{ FM[f.id]=f; return `<div class="flex items-center justify-between gap-2 text-xs p-2 border rounded-lg bg-white"><span class="truncate">${fileIcon(f.type)} ${esc(f.name)} <span class="text-slate-400">(${fmtSize(f.size)})</span>${kind==='add'?' <span class="text-amber-600 font-bold">• belum dikirim</span>':''}</span><span class="shrink-0 flex gap-3">${kind==='keep'?`<button onclick="openFile('${f.id}')" class="text-blue-600 font-bold">Unduh</button>`:''}<button onclick="rmFile('${tid}','${kind}',${i})" class="text-rose-600 font-bold">Hapus</button></span></div>`; };
+  return p.keep.map((f,i)=>row(f,'keep',i)).join('')+p.add.map((f,i)=>row(f,'add',i)).join('');
+}
+function rmFile(tid,kind,i){ PF[tid][kind].splice(i,1); const el=$('#fl_'+tid); if(el) el.innerHTML=fileListHtml(tid); }
+function readAsDataURL(f){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(f); }); }
+function compressImage(f){ return new Promise((res,rej)=>{ const url=URL.createObjectURL(f), im=new Image();
+  im.onload=()=>{ const k=Math.min(1,1600/Math.max(im.width,im.height)); const c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k);
+    const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(im,0,0,c.width,c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg',0.8)); };
+  im.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('img')); }; im.src=url; }); }
+async function pickFiles(tid,inp){
+  const p=PF[tid], list=[...inp.files]; inp.value='';
+  for(const f of list){
+    if(p.keep.length+p.add.length>=FILE_MAX_N){ toast('Maksimal '+FILE_MAX_N+' file per tugas','err'); break; }
+    try{
+      let data, type=f.type||'application/octet-stream', size=f.size, name=f.name;
+      if(/^image\/(jpeg|png|webp)$/.test(type)){ data=await compressImage(f); type='image/jpeg'; size=Math.round(data.length*0.75); name=name.replace(/\.[^.]+$/,'')+'.jpg'; }
+      else{ if(f.size>FILE_MAX_MB*1048576){ toast(`"${f.name}" melebihi ${FILE_MAX_MB} MB`,'err'); continue; } data=await readAsDataURL(f); }
+      p.add.push({id:'f'+Date.now()+Math.random().toString(36).slice(2,6),name,type,size,data});
+    }catch(e){ toast('Gagal membaca "'+f.name+'"','err'); }
+  }
+  const el=$('#fl_'+tid); if(el) el.innerHTML=fileListHtml(tid);
+}
+async function openFile(fid){
+  const f=FM[fid]; if(!f) return; toast('Mengambil file…');
+  try{ const o=await getFile(fid); if(!o||!o.data) throw new Error('kosong');
+    const blob=await (await fetch(o.data)).blob(); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  }catch(e){ toast('File tidak ditemukan atau gagal diunduh','err'); }
+}
+function loadThumbs(){ document.querySelectorAll('img[data-fid]:not([src])').forEach(async im=>{ try{ const o=await getFile(im.dataset.fid); if(o&&o.data) im.src=o.data; else im.alt='(gambar tidak ditemukan)'; }catch(e){ im.alt='(gagal memuat gambar)'; } }); }
+function subFilesHtml(s){
+  const fs=s.files||[]; if(!fs.length) return '';
+  return `<div class="space-y-2"><div class="text-[11px] font-bold text-slate-500 uppercase">📎 Lampiran siswa (${fs.length})</div>`+fs.map(f=>{ FM[f.id]=f;
+    const img=/^image\//.test(f.type)?`<img data-fid="${f.id}" class="max-h-56 rounded-lg border bg-slate-50 cursor-pointer" onclick="openFile('${f.id}')" title="Klik untuk mengunduh">`:'';
+    return `<div class="p-2 border rounded-xl bg-white space-y-2"><div class="flex items-center justify-between gap-2 text-xs"><span class="truncate">${fileIcon(f.type)} ${esc(f.name)} <span class="text-slate-400">(${fmtSize(f.size)})</span></span><button onclick="openFile('${f.id}')" class="shrink-0 px-3 py-1 bg-slate-800 text-white rounded-lg font-bold">⬇ Unduh</button></div>${img}</div>`; }).join('')+`</div>`;
+}
+function pgTugas(){
+  const u=U();
+  return card(head('Penugasan','Tugas dari Guru','Tulis jawaban dengan 4 tahap Polya dan/atau unggah file jawabanmu (foto tulisan tangan, PDF, Word, dll.), lalu kirim. Kamu dapat memperbarui jawaban sebelum dinilai.')+
+   `<div class="space-y-4">${db.tasks.map(t=>{
+     const sub=db.subs.find(s=>s.taskId===t.id&&s.student===u.name);
+     getPF(t.id,sub);
+     return `<div class="p-5 border rounded-2xl space-y-3"><div class="flex flex-wrap justify-between gap-2"><div><div class="text-[10px] font-bold text-purple-600 uppercase">${esc(t.cat)}</div><h3 class="font-bold">${esc(t.title)}</h3></div>
+       <div class="text-xs">${t.deadline?`⏰ Deadline: ${esc(new Date(t.deadline).toLocaleString('id-ID'))}`:'Tanpa deadline'}</div></div>
+       <p class="text-sm whitespace-pre-wrap bg-slate-50 p-3 rounded-xl border">${esc(t.instr)}</p>
+       ${sub&&sub.score!=null?`<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm"><b>Nilai: ${sub.score}/100</b><br>Umpan balik guru: ${esc(sub.feedback||'-')}</div>`:sub?`<div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-xs">⏳ Terkirim ${fmtTime(sub.at)} — menunggu penilaian guru.</div>`:''}
+       <textarea id="ans_${t.id}" rows="7" placeholder="1. Memahami masalah:\n2. Merencanakan:\n3. Melaksanakan:\n4. Memeriksa kembali:" class="w-full px-3 py-2 border rounded-xl text-sm font-mono">${esc(sub?sub.content:'')}</textarea>
+       <div class="p-3 border-2 border-dashed rounded-xl space-y-2 bg-slate-50/60">
+         <label class="block text-xs font-bold text-slate-600">📎 Unggah file jawaban <span class="font-normal text-slate-400">(maks. ${FILE_MAX_N} file • foto otomatis dikecilkan • file lain maks. ${FILE_MAX_MB} MB)</span></label>
+         <input type="file" multiple accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip" onchange="pickFiles('${t.id}',this)" class="block w-full text-xs file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 file:font-bold">
+         <div id="fl_${t.id}" class="space-y-1.5">${fileListHtml(t.id)}</div>
+       </div>
+       <button id="btn_${t.id}" onclick="submitTask('${t.id}')" class="px-5 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">${sub?'Perbarui Jawaban':'Kirim Jawaban'}</button></div>`; }).join('')||'<p class="text-sm text-slate-500">Belum ada tugas.</p>'}</div>`);
+}
+async function submitTask(id){
+  const c=$('#ans_'+id).value.trim(), p=PF[id]||{keep:[],add:[]};
+  if(c.length<10 && !p.keep.length && !p.add.length) return toast('Tulis jawaban (min. 10 karakter) atau unggah file','err');
+  const u=U(); let s=db.subs.find(x=>x.taskId===id&&x.student===u.name);
+  const btn=$('#btn_'+id); if(btn){ btn.disabled=true; btn.textContent='Mengirim…'; }
+  try{ for(const f of p.add) await putFile(f.id,{data:f.data}); }
+  catch(e){ if(btn){ btn.disabled=false; btn.textContent=s?'Perbarui Jawaban':'Kirim Jawaban'; } return toast('Gagal mengunggah file (penyimpanan penuh / koneksi bermasalah)','err'); }
+  const removed=((s&&s.files)||[]).filter(o=>!p.keep.some(k=>k.id===o.id));
+  const files=[...p.keep, ...p.add.map(({id,name,type,size})=>({id,name,type,size}))];
+  if(s){ s.content=c; s.files=files; s.at=Date.now(); }
+  else db.subs.push({id:'s'+Date.now()+Math.random().toString(36).slice(2,5),taskId:id,student:u.name,content:c,files,at:Date.now(),score:null,feedback:''});
+  save(); removed.forEach(f=>delFile(f.id)); delete PF[id]; toast('Jawaban terkirim ke guru'); render();
+}
+
+/* ---------- VIDEO & BAHAN ---------- */
+function pgVideo(){
+  const vids=db.videos.map(v=>`<div class="border rounded-2xl overflow-hidden bg-white"><div class="aspect-video bg-slate-100"><iframe class="w-full h-full" src="${esc(v.url)}" allowfullscreen loading="lazy"></iframe></div><div class="p-3"><div class="text-[10px] font-bold uppercase text-blue-600">${esc(v.cat)} ${v.dur?'• '+esc(v.dur):''}</div><div class="font-bold text-sm">${esc(v.title)}</div><p class="text-xs text-slate-500">${esc(v.desc||'')}</p></div></div>`).join('');
+  return card(head('Media Pembelajaran','Video & Bahan Ajar Tambahan','Video diunggah oleh guru (tautan YouTube).')+(vids?`<div class="grid md:grid-cols-2 gap-4">${vids}</div>`:`<div class="p-6 text-center text-sm text-slate-500 border-2 border-dashed rounded-2xl">Belum ada video. Guru dapat menambahkannya di menu <b>Materi & Video Tambahan</b>.</div>`));
+}
+
+/* ---------- FORUM ---------- */
+let fNew=false;
+function pgForum(){
+  const cats=['Definisi Turunan','Aturan Dasar','Aturan Perkalian/Pembagian','Trigonometri','Aturan Rantai','Turunan Implisit','Aplikasi Turunan','Lainnya'];
+  const th=db.threads.slice().sort((a,b)=>b.time-a.time).map(t=>`<div class="p-5 border rounded-2xl space-y-3 bg-white">
+    <div class="flex justify-between gap-2"><div><span class="text-[10px] font-bold uppercase text-blue-600">${esc(t.cat)}</span><h3 class="font-bold">${esc(t.title)}</h3>
+    <div class="text-[11px] text-slate-500">${t.role==='guru'?'👨‍🏫':'👨‍🎓'} ${esc(t.author)} • ${fmtTime(t.time)}</div></div>
+    ${S.role==='guru'?`<button onclick="delThread('${t.id}')" class="text-xs text-rose-600 font-bold">Hapus</button>`:''}</div>
+    <p class="text-sm whitespace-pre-wrap">${esc(t.content)}</p>
+    <div class="space-y-2 pl-3 border-l-2 border-slate-200">${t.replies.map(r=>`<div class="text-sm ${r.role==='guru'?'bg-indigo-50 border-indigo-200':'bg-slate-50'} border rounded-xl p-3"><div class="text-[11px] font-bold ${r.role==='guru'?'text-indigo-700':'text-slate-600'}">${r.role==='guru'?'👨‍🏫 Guru':'👨‍🎓'} ${esc(r.author)} • ${fmtTime(r.time)}</div><p class="whitespace-pre-wrap">${esc(r.content)}</p></div>`).join('')}</div>
+    <div class="flex gap-2"><input id="rp_${t.id}" placeholder="Tulis balasan / komentar…" class="flex-1 px-3 py-2 border rounded-xl text-xs"><button onclick="reply('${t.id}')" class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">Balas</button></div></div>`).join('');
+  return card(`<div class="flex flex-wrap justify-between items-center gap-3 border-b pb-3 mb-4"><div><div class="text-xs font-bold text-blue-600 uppercase">Diskusi Asinkron</div><h2 class="text-xl font-extrabold">Forum Diskusi & Tanya Jawab</h2><p class="text-sm text-slate-500">Bertanya dan menjawab di sini agar teman lain ikut belajar dari jawabannya.</p></div>
+   <button onclick="fNew=!fNew;render()" class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">➕ Tulis Pertanyaan</button></div>
+   ${fNew?`<div class="p-4 mb-4 border-2 border-blue-200 rounded-2xl bg-blue-50/40 space-y-2"><div class="grid sm:grid-cols-3 gap-2"><input id="ftitle" placeholder="Judul pertanyaan" class="sm:col-span-2 px-3 py-2 border rounded-xl text-xs"><select id="fcat" class="px-3 py-2 border rounded-xl text-xs">${cats.map(c=>`<option>${c}</option>`).join('')}</select></div>
+     <textarea id="fcontent" rows="3" placeholder="Jelaskan bagian yang membingungkan…" class="w-full px-3 py-2 border rounded-xl text-xs"></textarea><div class="text-right"><button onclick="newThread()" class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">Kirim ke Forum</button></div></div>`:''}
+   <div class="space-y-4">${th||'<p class="text-sm text-slate-500">Belum ada diskusi.</p>'}</div>`);
+}
+function newThread(){ const t=$('#ftitle').value.trim(), c=$('#fcontent').value.trim(); if(!t||!c) return toast('Judul dan isi wajib diisi','err');
+  db.threads.push({id:'f'+Date.now(),title:t,cat:$('#fcat').value,author:S.name,role:S.role,time:Date.now(),content:c,replies:[]}); save(); fNew=false; render(); }
+function reply(id){ const v=$('#rp_'+id).value.trim(); if(!v) return; db.threads.find(t=>t.id===id).replies.push({id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),author:S.name,role:S.role,time:Date.now(),content:v}); save(); render(); }
+function delThread(id){ if(!confirm('Hapus diskusi ini?')) return; db.threads=db.threads.filter(t=>t.id!==id); save(); render(); }
+
+/* ---------- RAPOR ---------- */
+function pgRapor(){
+  const u=U(), g=nGain(u); const v=id=>{const r=qres(u,id);return r?r.score:'-';};
+  return card(head('Portofolio','Rapor Kemajuan & N-Gain')+`
+  <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">${[['Diagnostik',v('diag')],['Pretest',v('pre')],['Formatif',v('form')],['Post-Test',v('post')],['N-Gain',g&&g.v!=null?g.v.toFixed(2):'-']].map(([a,b])=>`<div class="p-4 border rounded-2xl text-center bg-slate-50"><div class="text-xs font-bold text-slate-500 uppercase">${a}</div><div class="text-3xl font-black mt-1">${b}</div></div>`).join('')}</div>
+  <p class="text-sm mt-3">Kategori N-Gain: <b>${g?g.k:'belum ada'}</b> <span class="text-xs text-slate-500">(≥0,7 tinggi; 0,3–0,7 sedang; &lt;0,3 rendah)</span></p>
+  <p class="text-xs text-slate-500 mt-3 p-3 bg-slate-50 rounded-xl border">Nilai tersimpan permanen. Jika perlu remedial, hubungi guru agar membuka reset pekerjaan lewat Panel Guru.</p>`);
+}
+
+/* ---------- PANEL GURU ---------- */
+function pgTeacherHome(){
+  const us=Object.values(db.users), pend=db.subs.filter(s=>s.score==null).length;
+  const posts=us.map(u=>qres(u,'post')).filter(Boolean); const avg=posts.length?Math.round(posts.reduce((a,b)=>a+b.score,0)/posts.length):'-';
+  const cell=(u,id)=>{ const r=qres(u,id); return r?`<span class="font-bold">${r.score}</span> <button onclick="resetQ('${esc(u.name)}','${id}')" class="ml-1 text-[10px] text-rose-600 underline">reset</button>`:'<span class="text-slate-300">-</span>'; };
+  const rows=us.map(u=>{ const g=nGain(u); return `<tr class="border-b"><td class="p-3 font-semibold">${esc(u.name)}</td><td class="p-3 text-center">${progress(u)}%</td>${['diag','pre','form','post'].map(id=>`<td class="p-3 text-center">${cell(u,id)}</td>`).join('')}<td class="p-3 text-center">${g&&g.v!=null?g.v.toFixed(2)+' ('+g.k+')':'-'}</td></tr>`; }).join('');
+  return `<section class="rounded-3xl bg-gradient-to-r from-indigo-800 via-purple-900 to-slate-900 text-white p-6 shadow-lg"><h2 class="text-2xl font-extrabold">Panel Guru</h2><p class="text-sm text-indigo-200">Pantau siswa, reset tes untuk remedial, nilai tugas, dan jawab forum.</p></section>
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${[['Siswa',us.length],['Tugas',db.tasks.length],['Menunggu nilai',pend],['Rata-rata post-test',avg]].map(([a,b])=>`<div class="p-4 bg-white border rounded-2xl"><div class="text-[11px] font-bold text-slate-400 uppercase">${a}</div><div class="text-2xl font-black">${b}</div></div>`).join('')}</div>`+
+  card(head('Rekap','Nilai Siswa & Reset Remedial')+`<div class="flex gap-2 mb-3"><button onclick="exportCSV()" class="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold">📥 Ekspor CSV</button></div>
+   <div class="overflow-x-auto border rounded-2xl"><table class="w-full text-xs text-left"><thead class="bg-slate-100 uppercase font-bold"><tr><th class="p-3">Nama</th><th class="p-3 text-center">Progres</th><th class="p-3 text-center">Diagnostik</th><th class="p-3 text-center">Pretest</th><th class="p-3 text-center">Formatif</th><th class="p-3 text-center">Post-Test</th><th class="p-3 text-center">N-Gain</th></tr></thead><tbody>${rows||'<tr><td colspan="7" class="p-5 text-center text-slate-400">Belum ada siswa yang masuk di perangkat ini.</td></tr>'}</tbody></table></div>`);
+}
+function resetQ(name,id){ if(!confirm(`Reset ${QUIZ_META[id].judul} milik ${name}?`)) return; delete db.users[name].quiz[id]; save(); toast('Tes direset'); render(); }
+function exportCSV(){
+  const rows=[['Nama','Progres','Diagnostik','Pretest','Formatif','PostTest','NGain','Kategori']];
+  Object.values(db.users).forEach(u=>{ const g=nGain(u); const v=id=>{const r=qres(u,id);return r?r.score:'';}; rows.push([u.name,progress(u),v('diag'),v('pre'),v('form'),v('post'),g&&g.v!=null?g.v.toFixed(2):'',g?g.k:'']); });
+  download('rekap_nilai.csv',rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n'),'text/csv');
+}
+function download(name,text,type){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); }
+function pgGMat(){
+  return card(head('Kelola Konten','Materi Tambahan & Video')+`
+   <div class="grid md:grid-cols-2 gap-5"><div class="space-y-2"><h4 class="font-bold text-sm">Tambah Materi</h4>
+    <input id="mt" placeholder="Judul materi" class="w-full px-3 py-2 border rounded-xl text-xs"><input id="mc" value="Pengayaan" class="w-full px-3 py-2 border rounded-xl text-xs">
+    <textarea id="mb" rows="4" placeholder="Isi ringkasan materi" class="w-full px-3 py-2 border rounded-xl text-xs"></textarea><input id="ml" placeholder="Tautan (opsional)" class="w-full px-3 py-2 border rounded-xl text-xs">
+    <button onclick="addMat()" class="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold">Simpan Materi</button>
+    <div class="space-y-2 pt-2">${db.extraMaterials.map(m=>`<div class="flex justify-between text-xs p-2 border rounded-lg"><span>${esc(m.title)}</span><button onclick="delItem('extraMaterials','${m.id}')" class="text-rose-600 font-bold">Hapus</button></div>`).join('')}</div></div>
+   <div class="space-y-2"><h4 class="font-bold text-sm">Tambah Video (YouTube)</h4>
+    <input id="vt" placeholder="Judul video" class="w-full px-3 py-2 border rounded-xl text-xs"><input id="vu" placeholder="https://www.youtube.com/watch?v=ID_VIDEO" class="w-full px-3 py-2 border rounded-xl text-xs">
+    <div class="grid grid-cols-2 gap-2"><input id="vc" value="Aplikasi Turunan" class="px-3 py-2 border rounded-xl text-xs"><input id="vd" placeholder="Durasi 10:00" class="px-3 py-2 border rounded-xl text-xs"></div>
+    <textarea id="vde" rows="2" placeholder="Deskripsi singkat" class="w-full px-3 py-2 border rounded-xl text-xs"></textarea>
+    <button onclick="addVid()" class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">Simpan Video</button>
+    <p class="text-[11px] text-slate-500">Tempel tautan YouTube biasa (watch / youtu.be); otomatis diubah ke format embed.</p>
+    <div class="space-y-2 pt-2">${db.videos.map(v=>`<div class="flex justify-between text-xs p-2 border rounded-lg"><span>${esc(v.title)}</span><button onclick="delItem('videos','${v.id}')" class="text-rose-600 font-bold">Hapus</button></div>`).join('')}</div></div></div>`);
+}
+function addMat(){ const t=$('#mt').value.trim(), b=$('#mb').value.trim(); if(!t||!b) return toast('Judul & isi wajib','err'); db.extraMaterials.push({id:'m'+Date.now(),title:t,cat:$('#mc').value,content:b,link:$('#ml').value.trim()}); save(); toast('Materi ditambahkan'); render(); }
+function toEmbed(u){
+  try{ const x=new URL(u), h=x.hostname.replace(/^www\./,'');
+    if(h==='youtu.be') return 'https://www.youtube.com/embed/'+x.pathname.slice(1);
+    if(h.endsWith('youtube.com')){ if(x.pathname==='/watch'&&x.searchParams.get('v')) return 'https://www.youtube.com/embed/'+x.searchParams.get('v');
+      const m=x.pathname.match(/^\/(shorts|live)\/([^/]+)/); if(m) return 'https://www.youtube.com/embed/'+m[2]; }
+  }catch(e){} return u; }
+function addVid(){ const t=$('#vt').value.trim(), u=toEmbed($('#vu').value.trim()); if(!t||!/^https:\/\//.test(u)) return toast('Judul & URL https wajib','err'); db.videos.push({id:'v'+Date.now(),title:t,url:u,cat:$('#vc').value,dur:$('#vd').value,desc:$('#vde').value}); save(); toast('Video ditambahkan'); render(); }
+function delItem(col,id){ db[col]=db[col].filter(x=>x.id!==id); save(); render(); }
+function pgGTugas(){
+  const subs=db.subs.slice().sort((a,b)=>b.at-a.at).map(s=>{ const t=db.tasks.find(x=>x.id===s.taskId)||{title:'(tugas dihapus)'};
+    return `<div class="p-4 border rounded-2xl space-y-2"><div class="flex justify-between text-xs"><b>${esc(s.student)}</b><span>${esc(t.title)} • ${fmtTime(s.at)}</span></div>
+     ${s.content?`<p class="text-sm whitespace-pre-wrap bg-slate-50 p-3 rounded-xl border">${esc(s.content)}</p>`:'<p class="text-xs italic text-slate-400">(Siswa tidak menulis jawaban teks)</p>'}${subFilesHtml(s)}
+     <div class="flex flex-wrap gap-2 items-center"><input id="sc_${s.id}" type="number" min="0" max="100" value="${s.score==null?'':s.score}" placeholder="0-100" class="w-24 px-2 py-1.5 border rounded-lg text-xs"><input id="fb_${s.id}" value="${esc(s.feedback||'')}" placeholder="Umpan balik" class="flex-1 min-w-[160px] px-2 py-1.5 border rounded-lg text-xs"><button onclick="gradeSub('${s.id}')" class="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-bold">Simpan Nilai</button></div></div>`; }).join('');
+  return card(head('Penugasan','Buat & Nilai Tugas')+`<div class="p-4 border rounded-2xl space-y-2 mb-5"><h4 class="font-bold text-sm">Terbitkan Tugas Baru</h4>
+   <input id="tt1" placeholder="Judul tugas" class="w-full px-3 py-2 border rounded-xl text-xs"><div class="grid grid-cols-2 gap-2"><input id="tt2" value="Optimasi Polya" class="px-3 py-2 border rounded-xl text-xs"><input id="tt3" type="datetime-local" class="px-3 py-2 border rounded-xl text-xs"></div>
+   <textarea id="tt4" rows="4" placeholder="Petunjuk pengerjaan" class="w-full px-3 py-2 border rounded-xl text-xs"></textarea><button onclick="addTask()" class="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold">Terbitkan</button></div>
+   <h4 class="font-bold text-xs uppercase mb-2">Tugas aktif</h4><div class="space-y-2 mb-5">${db.tasks.map(t=>`<div class="flex justify-between text-xs p-2 border rounded-lg"><span>${esc(t.title)}</span><button onclick="delItem('tasks','${t.id}')" class="text-rose-600 font-bold">Hapus</button></div>`).join('')}</div>
+   <h4 class="font-bold text-xs uppercase mb-2">Jawaban siswa</h4><div class="space-y-3">${subs||'<p class="text-sm text-slate-400">Belum ada jawaban.</p>'}</div>`);
+}
+function addTask(){ const t=$('#tt1').value.trim(), i=$('#tt4').value.trim(); if(!t||!i) return toast('Judul & petunjuk wajib','err'); db.tasks.push({id:'t'+Date.now(),title:t,cat:$('#tt2').value,deadline:$('#tt3').value,instr:i}); save(); toast('Tugas diterbitkan'); render(); }
+function gradeSub(id){ const s=db.subs.find(x=>x.id===id), v=$('#sc_'+id).value; if(v===''||+v<0||+v>100) return toast('Nilai 0-100','err'); s.score=+v; s.feedback=$('#fb_'+id).value; save(); toast('Nilai tersimpan'); render(); }
+function pgGData(){
+  const info = REMOTE
+    ? `<div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs">✅ Terhubung ke database bersama. Materi, video, tugas, nilai, dan forum otomatis tampil di semua akun (pembaruan tiap ±5 detik). Backup tetap disarankan.</div>`
+    : `<div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs">⚠️ <b>Mode lokal:</b> data hanya tersimpan di browser perangkat ini, sehingga tidak muncul di akun/perangkat lain. Isi <code>CONFIG.firebaseUrl</code> di bagian atas file agar semua data dibagikan ke seluruh pengguna.</div>`;
+  return card(head('Data','Backup & Pemulihan','Unduh backup secara berkala sebagai cadangan. Catatan: file lampiran tugas siswa tidak ikut dalam backup JSON (hanya data nilai & jawaban teks).')+`
+   <div class="flex flex-wrap gap-2"><button onclick="download('backup_ekalkulus.json',JSON.stringify(db),'application/json')" class="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold">💾 Unduh Backup (JSON)</button>
+   <label class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold cursor-pointer">📂 Impor Backup<input type="file" accept=".json" class="hidden" onchange="importDB(this)"></label>
+   <button onclick="if(confirm('Hapus SEMUA data (siswa, nilai, forum)?')){resetAll().then(()=>{toast('Data direset');render();});}" class="px-4 py-2 bg-rose-600 text-white rounded-xl text-xs font-bold">🗑️ Reset Semua Data</button></div>
+   <div class="mt-4">${info}</div>`);
+}
+function importDB(inp){ const f=inp.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const d=JSON.parse(r.result); if(!d.users) throw 0; db=d; save(); toast('Backup dipulihkan'); render(); }catch(e){ toast('File backup tidak valid','err'); } }; r.readAsText(f); }
+
+window.addEventListener('resize',()=>{ if(view==='anim'||view==='graf'){ const a={anim:initAnim,graf:initGraf}[view]; a&&a(); } });
+function bootError(t,d){ $('#app').innerHTML=`<div class="min-h-screen flex flex-col gap-3 items-center justify-center p-6 text-center"><div class="text-4xl">📡</div><div class="font-bold">${t}</div><p class="text-sm text-slate-500 max-w-sm">${d}</p><button onclick="location.reload()" class="px-5 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold">Coba lagi</button></div>`; }
+async function boot(){
+  if(AUTH_ON){
+    if(typeof firebase==='undefined') return bootError('Layanan login Google tidak termuat','Periksa koneksi internet lalu coba lagi.');
+    $('#app').innerHTML='<div class="min-h-screen flex items-center justify-center text-slate-500 text-sm">⏳ Memeriksa akun…</div>';
+    firebase.initializeApp(CONFIG.firebase); FAUTH=firebase.auth();
+    FAUTH.onIdTokenChanged(async u=>{ AUTHTOK=u?await u.getIdToken():null; });   // token diperbarui otomatis tiap ±1 jam
+    const user=await new Promise(res=>{ const un=FAUTH.onAuthStateChanged(u=>{ un(); res(u); }); });
+    if(!user){ S=null; localStorage.removeItem('ekalkulus_session'); render(); return; }
+    AUTHTOK=await user.getIdToken();
+    if(REMOTE){
+      const ok=await pull(true);
+      if(!ok) return bootError('Tidak dapat terhubung ke server','Periksa koneksi internet, URL Firebase, dan aturan (rules) database.');
+    }
+    if(S && lc(S.email)===lc(user.email)){ startSync(); render(); } else await finishLogin(user);
+    return;
+  }
+  if(!REMOTE){ render(); return; }
+  $('#app').innerHTML='<div class="min-h-screen flex items-center justify-center text-slate-500 text-sm">⏳ Menghubungkan ke server…</div>';
+  const ok=await pull(true);
+  if(!ok) return bootError('Tidak dapat terhubung ke server','Periksa koneksi internet, atau pastikan URL Firebase dan aturan (rules) databasenya sudah benar.');
+  render(); startSync();
+}
+boot();
+</script>
+</body>
+</html>
